@@ -96,6 +96,8 @@ input.t{width:100%;border:1.5px solid var(--line);background:var(--sunk);color:v
 .undo span{flex:1;min-width:0}
 .undo .btn{flex:none;padding:8px 14px}
 .newtype{margin-top:10px;padding:12px;border-radius:14px;border:1.5px dashed var(--line)}
+.chips.hscroll{flex-wrap:nowrap;overflow-x:auto;margin:0 -14px 12px;padding:0 14px 4px;scrollbar-width:none}
+.chips.hscroll button{flex:none}
 .chips .dot{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:6px;vertical-align:-1px;box-shadow:0 0 0 1.5px var(--surface)}
 .chips button[aria-pressed="true"]{background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}
 @media (min-width:900px){
@@ -139,6 +141,8 @@ const COLORS=["#e8505b","#f39c12","#2bb673","#3d8bfd","#9b59b6","#14b8a6","#ec48
 const PIN_TYPES=[["landmark","แลนด์มาร์ค","⭐"],["entrance","ทางเข้า","🚪"],["exit","ทางออก","🏃"],["toilet","ห้องน้ำ","🚻"],["stage","เวที","🎤"],["food","ร้านอาหาร","🍴"],["firstaid","ปฐมพยาบาล","⛑️"],["info","ประชาสัมพันธ์","ℹ️"],["parking","ที่จอดรถ","🅿️"],["photo","จุดถ่ายรูป","📷"],["show","จุดชมโชว์","🎆"]];
 const ZONE_TYPES=[["food","อาหาร","#f39c12","🍜"],["flower","สวนดอกไม้","#ec4899","🌸"],["shop","ร้านค้า","#9b59b6","🛍️"],["stage","เวที/การแสดง","#e8505b","🎭"],["rest","พักผ่อน","#2bb673","🌳"],["kids","กิจกรรมเด็ก","#3d8bfd","🧸"],["parking","ที่จอดรถ","#64748b","🅿️"],["restricted","ห้ามเข้า","#7f1d1d","⛔"]];
 const ICONS=["📍","⭐","🍜","🍴","☕","🧋","🍦","🌸","🌷","🌳","🌿","🛍️","🎁","🎭","🎤","🎵","🎆","🎡","🧸","🛝","🐘","🦒","🏛️","⛲","💧","🪑","⛺","🚻","⛑️","ℹ️","📷","🅿️","🚪","⛔","♿","🧒"];
+let pinCount=0;
+let pinConfirm=null; // {cat,t} ยืนยันปักหมุดตอนสัญญาณไม่ดี
 let undoBuf=null; // {msg, data} สำหรับปุ่ม "เอากลับ"
 let newType=null; // ฟอร์มสร้างประเภทโซนใหม่
 function zoneTypes(){return ZONE_TYPES.concat((project.types||[]).map(t=>[t.id,t.name,t.color,t.icon]));}
@@ -471,6 +475,8 @@ function renderPanel(){
   else if(mode==="rec"){
     const T=TRANSPORT[rec.transport];
     h+=`<div class="${rec.paused?"paused":""}"><h3><span class="recdot"></span>${rec.paused?"หยุดชั่วคราว":"กำลังบันทึกขอบเขต"}</h3></div>
+      <label class="f" style="margin-top:0">📍 เจออะไรแตะปักหมุดตรงที่ยืนได้เลย${rec.pins?` · ปักแล้ว ${rec.pins} หมุด`:""}</label>
+      <div class="chips hscroll">${PIN_TYPES.concat([["other","หมุดอื่น ๆ","📍"]]).map(p=>`<button data-act="recPin" data-cat="${p[0]}" data-n="${esc(p[1])}" data-i="${p[2]}">${pinConfirm&&pinConfirm.cat===p[0]&&Date.now()-pinConfirm.t<6000?`สัญญาณ ±${Math.round(me?me.acc:0)} ม. แตะอีกครั้ง`:`${p[2]} ${p[1]}`}</button>`).join("")}</div>
       <div class="seg" role="group" aria-label="วิธีเดินทาง">
         <button data-act="tr" data-t="walk" aria-pressed="${rec.transport==="walk"}">🚶 เดิน</button>
         <button data-act="tr" data-t="car" aria-pressed="${rec.transport==="car"}">🚗 รถ</button>
@@ -507,12 +513,13 @@ function renderPanel(){
   }
   else if(mode==="pin"){
     h+=`<h3>📍 ปักหมุดตรงที่ยืนอยู่</h3>
-      <label class="f">ประเภท</label><div class="chips">${PIN_TYPES.map(p=>`<button data-act="preset" data-cat="${p[0]}" data-n="${esc(p[1])}" data-i="${p[2]}" aria-pressed="false">${p[2]} ${p[1]}</button>`).join("")}</div>
-      <label class="f" for="pinName">ชื่อหมุด</label><input class="t" id="pinName" value="${esc(nextName("pin"))}">
+      <label class="f">แตะประเภทเพื่อปักตรงที่ยืนทันที (ปักต่อได้หลายจุด)${pinCount?` · ปักแล้ว ${pinCount} หมุด`:""}</label><div class="chips">${PIN_TYPES.map(p=>`<button data-act="recPin" data-cat="${p[0]}" data-n="${esc(p[1])}" data-i="${p[2]}">${pinConfirm&&pinConfirm.cat===p[0]&&Date.now()-pinConfirm.t<6000?`สัญญาณ ±${Math.round(me?me.acc:0)} ม. แตะอีกครั้ง`:`${p[2]} ${p[1]}`}</button>`).join("")}</div>
+      <label class="f" for="pinName" style="margin-top:14px">หรือตั้งชื่อเองแล้วกด “ปักหมุด”</label>
+      <input class="t" id="pinName" value="${esc(nextName("pin"))}">
       <p class="hint">${me?`ตำแหน่งปัจจุบัน แม่นยำ ±${Math.round(me.acc)} ม.${me.acc>20?' <span class="warn">สัญญาณยังไม่ดี รอสักครู่ก่อนปัก</span>':""}`:"กำลังรอสัญญาณ GPS…"}</p>
       <div class="row" style="margin-top:10px">
         <button class="btn primary" data-act="savePin" ${me?"":"disabled"}>ปักหมุด</button>
-        <button class="btn ghost warn" data-act="cancel">ยกเลิก</button>
+        <button class="btn ghost ${pinCount?"":"warn"}" data-act="cancel">${pinCount?"เสร็จ":"ยกเลิก"}</button>
       </div>`;
   }
   else if(mode==="edit"){
@@ -568,6 +575,15 @@ panel.addEventListener("click",async e=>{
   }
   else if(a==="importPick"){$("importFile").click(); return;}
   else if(a==="tr"){rec.transport=b.dataset.t;}
+  else if(a==="recPin"){
+    if(!me){toast("ยังไม่มีสัญญาณ GPS รอสักครู่");return;}
+    const cat=b.dataset.cat;
+    if(me.acc>20&&!(pinConfirm&&pinConfirm.cat===cat&&Date.now()-pinConfirm.t<6000)){pinConfirm={cat,t:Date.now()}; renderPanel(); return;}
+    pinConfirm=null;
+    const name=cat==="other"?nextName("pin"):b.dataset.n;
+    project.features.push({id:uid(),kind:"pin",name,category:cat,icon:b.dataset.i,acc:Math.round(me.acc||0),color:"#e0393e",coords:[[+me.lat.toFixed(7),+me.lng.toFixed(7)]],created:Date.now()});
+    if(rec) rec.pins=(rec.pins||0)+1; else pinCount++; persist(); toast(`ปัก ${b.dataset.i} ${name} แล้ว เดินต่อได้เลย`);
+  }
   else if(a==="pause"){rec.paused=!rec.paused;}
   else if(a==="demo"){stopGPS(); startDemo();}
   else if(a==="finishZone"||a==="finishPath"){
@@ -585,7 +601,7 @@ panel.addEventListener("click",async e=>{
     const f={id:uid(),kind:draft.kind,name:nextName(draft.kind),color:draft.color,coords:draft.coords,created:Date.now()};
     project.features.push(f); selected=f.id; draft=null; mode="idle"; persist(); toast(`บันทึก ${f.name} แล้ว`);
   }
-  else if(a==="startPin"){if(!ensureGPS())return; mode="pin"; selected=null;}
+  else if(a==="startPin"){if(!ensureGPS())return; mode="pin"; selected=null; pinCount=0;}
   else if(a==="savePin"){
     const name=($("pinName").value||nextName("pin")).slice(0,60);
     const cat=$("pinName").dataset.cat||"other";
