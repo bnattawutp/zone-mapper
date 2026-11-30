@@ -557,12 +557,16 @@ function render(){
 
 /* ===================== ลาก ซูม แตะ ===================== */
 const ptr=new Map(); let moved=0,pinch=0,dragV=null;
+/* ระหว่างลาก/บีบ: เลื่อนแค่มุมมอง ไม่วาดใหม่ (ถ้าวาดใหม่ ชิ้นที่นิ้วแตะจะถูกลบ แล้ว iPhone จะหยุดส่งการลาก) */
+function viewOnly(){ svg.setAttribute("viewBox",`${vb.x} ${vb.y} ${vb.w} ${vb.h}`); const w=svg.getBoundingClientRect().width; renderBase(w?vb.w/w:1); }
+let midPrev=null, gestured=false;
 svg.addEventListener("pointerdown",e=>{
+  try{svg.setPointerCapture(e.pointerId);}catch(err){}
   const v=e.target.getAttribute&&e.target.getAttribute("data-v");
   if(mode==="edit"&&v!==null){dragV=+v;editV=+v;dragMoved=false;e.preventDefault();return;}
   const bc=e.target.getAttribute&&e.target.getAttribute("data-bc");
   if(mode==="bounds"&&bc){dragB=bc;e.preventDefault();return;}
-  ptr.set(e.pointerId,{x:e.clientX,y:e.clientY}); moved=0; if(ptr.size===2)pinch=pd();
+  ptr.set(e.pointerId,{x:e.clientX,y:e.clientY}); if(ptr.size===1){moved=0; gestured=false;} if(ptr.size===2){pinch=pd(); const [a,b]=[...ptr.values()]; midPrev={x:(a.x+b.x)/2,y:(a.y+b.y)/2}; moved=99;}
 });
 window.addEventListener("pointermove",e=>{
   if(dragB){const m=c2m(e.clientX,e.clientY), ll=unproj(m.x,m.y), B=project.bounds;
@@ -574,9 +578,13 @@ window.addEventListener("pointermove",e=>{
   }
   if(!ptr.has(e.pointerId))return;
   const p=ptr.get(e.pointerId),c={x:e.clientX,y:e.clientY},r=svg.getBoundingClientRect();
-  if(ptr.size===1){userMoved(); vb.x-=(c.x-p.x)/r.width*vb.w; vb.y-=(c.y-p.y)/r.height*vb.h; moved+=Math.abs(c.x-p.x)+Math.abs(c.y-p.y); render();}
+  if(ptr.size===1){moved+=Math.abs(c.x-p.x)+Math.abs(c.y-p.y); if(moved>=8){userMoved(); gestured=true; vb.x-=(c.x-p.x)/r.width*vb.w; vb.y-=(c.y-p.y)/r.height*vb.h; viewOnly();}}
   ptr.set(e.pointerId,c);
-  if(ptr.size===2){const d=pd(),[a,b]=[...ptr.values()]; if(pinch)zoom((a.x+b.x)/2,(a.y+b.y)/2,pinch/d); pinch=d; moved=99;}
+  if(ptr.size===2){const d=pd(),[a,b]=[...ptr.values()], mid={x:(a.x+b.x)/2,y:(a.y+b.y)/2};
+    userMoved(); gestured=true; moved=99;
+    if(midPrev){vb.x-=(mid.x-midPrev.x)/r.width*vb.w; vb.y-=(mid.y-midPrev.y)/r.height*vb.h;}
+    if(pinch&&d>0) zoom(mid.x,mid.y,pinch/d,true);
+    pinch=d; midPrev=mid; viewOnly();}
 });
 let dragB=null;
 function normBounds(){const B=project.bounds; if(!B) return; if(B.n<B.s)[B.n,B.s]=[B.s,B.n]; if(B.e<B.w)[B.e,B.w]=[B.w,B.e];}
@@ -588,12 +596,15 @@ function setBoundsFromView(k){
 function up(e){
   if(dragB){dragB=null;normBounds();persist();renderPanel();return;}
   if(dragV!==null){dragV=null; if(dragMoved) persist(); render(); renderPanel();return;}
-  const had=ptr.has(e.pointerId); ptr.delete(e.pointerId); if(ptr.size<2)pinch=0;
-  if(had&&moved<6&&e.type==="pointerup") tap(e);
+  const had=ptr.has(e.pointerId); ptr.delete(e.pointerId); if(ptr.size<2){pinch=0; midPrev=null;}
+  try{svg.releasePointerCapture(e.pointerId);}catch(err){}
+  if(ptr.size===0&&gestured){gestured=false; render(); return;}
+  if(ptr.size===1){const [q]=[...ptr.values()]; ptr.set([...ptr.keys()][0],q);}
+  if(had&&moved<8&&e.type==="pointerup"&&ptr.size===0){const el=document.elementFromPoint(e.clientX,e.clientY); tap({clientX:e.clientX,clientY:e.clientY,target:el||e.target});}
 }
 window.addEventListener("pointerup",up); window.addEventListener("pointercancel",up);
 function pd(){const [a,b]=[...ptr.values()];return Math.hypot(a.x-b.x,a.y-b.y);}
-function zoom(cx,cy,k){userMoved(); const m=c2m(cx,cy);const nw=Math.min(20000,Math.max(20,vb.w*k));k=nw/vb.w;vb={x:m.x-(m.x-vb.x)*k,y:m.y-(m.y-vb.y)*k,w:vb.w*k,h:vb.h*k};render();}
+function zoom(cx,cy,k,light){userMoved(); const m=c2m(cx,cy);const nw=Math.min(20000,Math.max(20,vb.w*k));k=nw/vb.w;vb={x:m.x-(m.x-vb.x)*k,y:m.y-(m.y-vb.y)*k,w:vb.w*k,h:vb.h*k}; if(light) viewOnly(); else render();}
 stage.addEventListener("touchmove",e=>{if(e.cancelable) e.preventDefault();},{passive:false});
 document.addEventListener("gesturestart",e=>e.preventDefault());
 svg.addEventListener("wheel",e=>{e.preventDefault();zoom(e.clientX,e.clientY,e.deltaY>0?1.15:1/1.15);},{passive:false});
