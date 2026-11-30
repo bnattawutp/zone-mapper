@@ -162,6 +162,14 @@ header{position:fixed;left:8px;right:8px;top:calc(8px + env(safe-area-inset-top,
   .maptop,.maptools,.overlay.north{right:400px}
   .grab{display:none}
 }
+
+/* โหมดทำงาน (บันทึก วาด ปักหมุด ปรับจุด ขอบเขต): ซ่อนเครื่องมือที่ไม่เกี่ยวข้อง */
+.app.work header,.app.work .maptop,.app.work #fitBtn{display:none}
+.app.work .basesel,.app.work .overlay.north{top:calc(8px + env(safe-area-inset-top,0px))}
+.app.work .maptools{top:calc(52px + env(safe-area-inset-top,0px))}
+.app.work .scale{top:calc(56px + env(safe-area-inset-top,0px))}
+.app.work .attr{top:calc(100px + env(safe-area-inset-top,0px))!important}
+.app.work .toast{top:calc(56px + env(safe-area-inset-top,0px))}
 </style>
 </head>
 <body>
@@ -758,6 +766,8 @@ function renderPanel(){
       <div class="row" style="margin-top:14px"><button class="btn ghost warn" data-act="clearAll">ล้างทั้งหมดและเริ่มงานใหม่</button></div><p class="hint">ประเภทโซนที่สร้างเองจะยังอยู่ ส่งออกไฟล์เก็บไว้ก่อนล้าง</p>`;
   }
   panel.innerHTML=(mode==="idle"&&!project.features.find(f=>f.id===selected)?`<div class="grab" data-act="sheetToggle" role="button" aria-label="ขยายหรือย่อแผง"></div>`:"")+h; document.querySelector(".app").dataset.mode=mode; document.querySelector(".app").classList.toggle("sheet-open",sheetOpen);
+  const wasWork=document.querySelector(".app").classList.contains("work"), isWork=["rec","draw","pin","edit","bounds"].includes(mode);
+  document.querySelector(".app").classList.toggle("work",isWork); if(wasWork!==isWork) requestAnimationFrame(()=>{sizeVB(); render();});
   const nt=$("ntName"); if(nt) nt.oninput=()=>{newType.name=nt.value;};
   const pn=$("projName"); if(pn) pn.oninput=()=>{project.name=pn.value.slice(0,80)||"ไม่มีชื่อ"; $("pname").value=project.name; persist(); const r=panel.querySelector(".item.sel .nm"); if(r) r.textContent=project.name;};
   const lp=$("lpName"); if(lp) lp.oninput=()=>{const f=project.features.find(x=>x.id===lastPin); if(f){f.name=lp.value.slice(0,60)||"ไม่มีชื่อ"; render(); persist();}};
