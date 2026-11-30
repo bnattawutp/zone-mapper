@@ -345,7 +345,8 @@ function onPos(pos){
         saveRecDraft();
       }
     }
-    if(rec.points.length<3) fitTo(); else follow();
+    // จัดมุมมองครั้งแรกครั้งเดียว และไม่ดึงแผนที่กลับถ้าผู้ใช้เพิ่งซูม/เลื่อนเอง
+    if(!rec.fitted){ if(!userNavRecent()) fitTo(); rec.fitted=true; } else if(!userNavRecent()) follow();
     if(!(document.activeElement&&document.activeElement.tagName==="INPUT"&&panel.contains(document.activeElement))) renderPanel();
   }
   render();
@@ -419,6 +420,7 @@ function fitTo(pts){
   vb.y+=(bot-top)/2*vb.h/Math.max(1,st.height); if(visW<1) vb.x+=200*vb.w/Math.max(1,st.width); render();
 }
 function fit(){fitTo();}
+let lastNav=0; const userNavRecent=()=>Date.now()-lastNav<15000;
 function follow(){ if(!me) return; const p=proj(me.lat,me.lng); const m=vb.w*.15;
   if(p.x<vb.x+m||p.x>vb.x+vb.w-m||p.y<vb.y+m||p.y>vb.y+vb.h-m){vb.x=p.x-vb.w/2;vb.y=p.y-vb.h/2;} }
 function c2m(cx,cy){const r=svg.getBoundingClientRect();return {x:vb.x+(cx-r.left)/r.width*vb.w,y:vb.y+(cy-r.top)/r.height*vb.h};}
@@ -559,7 +561,7 @@ window.addEventListener("pointermove",e=>{
   }
   if(!ptr.has(e.pointerId))return;
   const p=ptr.get(e.pointerId),c={x:e.clientX,y:e.clientY},r=svg.getBoundingClientRect();
-  if(ptr.size===1){vb.x-=(c.x-p.x)/r.width*vb.w; vb.y-=(c.y-p.y)/r.height*vb.h; moved+=Math.abs(c.x-p.x)+Math.abs(c.y-p.y); render();}
+  if(ptr.size===1){lastNav=Date.now(); vb.x-=(c.x-p.x)/r.width*vb.w; vb.y-=(c.y-p.y)/r.height*vb.h; moved+=Math.abs(c.x-p.x)+Math.abs(c.y-p.y); render();}
   ptr.set(e.pointerId,c);
   if(ptr.size===2){const d=pd(),[a,b]=[...ptr.values()]; if(pinch)zoom((a.x+b.x)/2,(a.y+b.y)/2,pinch/d); pinch=d; moved=99;}
 });
@@ -578,7 +580,7 @@ function up(e){
 }
 window.addEventListener("pointerup",up); window.addEventListener("pointercancel",up);
 function pd(){const [a,b]=[...ptr.values()];return Math.hypot(a.x-b.x,a.y-b.y);}
-function zoom(cx,cy,k){const m=c2m(cx,cy);const nw=Math.min(20000,Math.max(20,vb.w*k));k=nw/vb.w;vb={x:m.x-(m.x-vb.x)*k,y:m.y-(m.y-vb.y)*k,w:vb.w*k,h:vb.h*k};render();}
+function zoom(cx,cy,k){lastNav=Date.now(); const m=c2m(cx,cy);const nw=Math.min(20000,Math.max(20,vb.w*k));k=nw/vb.w;vb={x:m.x-(m.x-vb.x)*k,y:m.y-(m.y-vb.y)*k,w:vb.w*k,h:vb.h*k};render();}
 svg.addEventListener("wheel",e=>{e.preventDefault();zoom(e.clientX,e.clientY,e.deltaY>0?1.15:1/1.15);},{passive:false});
 function tap(e){
   if(mode==="draw"){const m=c2m(e.clientX,e.clientY),ll=unproj(m.x,m.y); if(!project.origin)project.origin={...origin()}; draft.coords.push([+ll.lat.toFixed(7),+ll.lng.toFixed(7)]); render(); renderPanel(); return;}
