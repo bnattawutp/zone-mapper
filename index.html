@@ -54,17 +54,8 @@ svg#cv{width:100%;height:100%;display:block;user-select:none;-webkit-user-select
 .maptools{position:absolute;right:12px;bottom:12px;display:flex;flex-direction:column;gap:8px}
 .mt{width:44px;height:44px;border-radius:50%;border:none;background:var(--surface);color:var(--ink);box-shadow:var(--shadow);font-size:18px;cursor:pointer;display:grid;place-items:center}
 .mt.on{background:var(--accent);color:var(--accent-ink)}
-.maptop{position:absolute;right:12px;top:54px}
-@media (max-height:760px){.mt{width:38px;height:38px;font-size:16px}.maptools{gap:6px}.maptop{top:52px}}
-.app.big header{display:none}
-.app.big .stage{position:fixed;inset:0;margin:0;border-radius:0;z-index:15;height:auto;width:auto}
-.app.big .panel{position:fixed;left:8px;right:8px;bottom:calc(8px + env(safe-area-inset-bottom,0px));max-height:34vh;z-index:20;margin:0;width:auto;height:auto}
 .app.big[data-mode="idle"] .panel,.app.big[data-mode="projects"] .panel,.app.big[data-mode="cloud"] .panel,.app.big[data-mode="export"] .panel{display:none}
-.app.big .maptop{top:calc(56px + env(safe-area-inset-top,0px))}
-.app.big .maptools{top:calc(108px + env(safe-area-inset-top,0px));bottom:auto}
-.app.big .basesel{top:calc(12px + env(safe-area-inset-top,0px))}
 .prow{display:flex;gap:6px;align-items:center}.prow .item{flex:1;min-width:0}.prow .btn{flex:none;padding:10px 12px}
-@media (min-width:900px){.app.big .panel{width:380px;left:auto}}
 .empty{position:absolute;inset:0;display:grid;place-items:center;text-align:center;padding:30px;color:var(--muted);pointer-events:none;line-height:1.6}
 .empty strong{display:block;color:var(--ink);font-size:1.05rem;margin-bottom:4px}
 .panel{background:var(--surface);margin:10px;border-radius:20px;box-shadow:var(--shadow);padding:14px;max-height:46vh;overflow:auto}
@@ -136,6 +127,41 @@ input.t{width:100%;border:1.5px solid var(--line);background:var(--sunk);color:v
   .panel{width:380px;max-height:none;height:calc(100% - 80px);margin:0 10px 10px}
 }
 @media (prefers-reduced-motion: reduce){.recdot{animation:none}.toast{transition:none}}
+
+/* ===== UI ใหม่: แผนที่เต็มจอ · แถบบนลอย · แผงล่างแบบดึงขึ้น ===== */
+.app{position:fixed;inset:0;display:block;height:auto}
+.stage{position:fixed;inset:0;margin:0;border-radius:0;box-shadow:none;z-index:1;height:auto;min-height:0}
+header{position:fixed;left:8px;right:8px;top:calc(8px + env(safe-area-inset-top,0px));z-index:10;background:color-mix(in srgb,var(--surface) 94%,transparent);-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px);border-radius:18px;box-shadow:var(--shadow);padding:6px 6px 6px 14px;gap:6px}
+.proj input{font-size:1rem}
+.status{font-size:.72rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.iconbtn{padding:8px 10px;border-radius:12px;min-height:40px}
+.basesel{top:calc(78px + env(safe-area-inset-top,0px));left:8px}
+.basesel button{padding:6px 10px;min-height:32px}
+.overlay.north{top:calc(78px + env(safe-area-inset-top,0px));right:8px}
+.attr{top:calc(122px + env(safe-area-inset-top,0px))!important;left:8px!important}
+.maptop{position:absolute;right:8px;top:calc(120px + env(safe-area-inset-top,0px))}
+.maptools{position:absolute;right:8px;top:calc(168px + env(safe-area-inset-top,0px));bottom:auto;gap:8px}
+.mt{width:42px;height:42px;font-size:17px}
+.scale{left:8px;top:calc(148px + env(safe-area-inset-top,0px));bottom:auto}
+.toast{top:calc(72px + env(safe-area-inset-top,0px))}
+.panel{position:fixed;left:0;right:0;bottom:0;margin:0;z-index:12;border-radius:22px 22px 0 0;padding:4px 14px calc(14px + env(safe-area-inset-bottom,0px));max-height:46vh;width:auto;height:auto;box-shadow:0 -6px 24px rgba(19,37,28,.18)}
+.app.sheet-open .panel{max-height:72vh}
+.grab{width:44px;height:5px;border-radius:3px;background:var(--line);margin:6px auto 10px;cursor:pointer;padding:0;position:relative}
+.grab::after{content:"";position:absolute;inset:-12px -40px}
+.actbar{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
+.act{display:flex;flex-direction:column;align-items:center;gap:3px;border:none;border-radius:16px;padding:10px 4px;background:var(--sunk);color:var(--ink);font:500 .78rem "IBM Plex Sans Thai",system-ui,sans-serif;cursor:pointer;min-height:64px;line-height:1.2;text-align:center}
+.act b{font-size:22px;font-weight:400;line-height:1}
+.act.primary{background:var(--accent);color:var(--accent-ink)}
+.sheetmore{display:block;width:100%;margin-top:10px;border:none;background:transparent;color:var(--muted);font:500 .85rem "IBM Plex Sans Thai",system-ui,sans-serif;padding:8px;cursor:pointer}
+.app.big[data-mode="idle"] .panel,.app.big[data-mode="projects"] .panel,.app.big[data-mode="cloud"] .panel,.app.big[data-mode="export"] .panel{display:none}
+.app.big[data-mode="idle"] .maptop .mt{background:var(--accent);color:var(--accent-ink)}
+@media (max-height:700px){.mt{width:38px;height:38px;font-size:16px}.maptools{gap:6px}.act{min-height:56px;padding:8px 4px}.panel{max-height:42vh}}
+@media (min-width:900px){
+  .panel{left:auto;right:10px;top:calc(70px + env(safe-area-inset-top,0px));bottom:10px;width:380px;max-height:none;border-radius:20px}
+  .app.sheet-open .panel{max-height:none}
+  .maptop,.maptools,.overlay.north{right:400px}
+  .grab{display:none}
+}
 </style>
 </head>
 <body>
@@ -157,7 +183,7 @@ input.t{width:100%;border:1.5px solid var(--line);background:var(--sunk);color:v
     <div class="empty" id="empty"><div><strong>ยังไม่มีโซน</strong>กด “เดินหรือขับรอบโซน” แล้วเดินรอบขอบเขตจริง ระบบจะวาดโซนจาก GPS ให้</div></div>
     <div class="overlay north" aria-hidden="true">N</div>
     <div class="overlay scale"><div class="bar" id="scaleBar"></div><div id="scaleTxt"></div></div>
-    <div class="maptop"><button class="mt" id="bigBtn" aria-label="แผนที่เต็มจอ" aria-pressed="false">⛶</button></div>
+    <div class="maptop"><button class="mt" id="bigBtn" aria-label="ซ่อนหรือแสดงแผงด้านล่าง" aria-pressed="false">⛶</button></div>
     <div class="maptools">
       <button class="mt" id="zinBtn" aria-label="ซูมเข้า">＋</button>
       <button class="mt" id="zoutBtn" aria-label="ซูมออก">－</button>
@@ -211,7 +237,7 @@ function syncBoundary(){
   if(b){const la=b.coords.map(c=>c[0]),lo=b.coords.map(c=>c[1]); project.bounds={n:Math.max(...la),s:Math.min(...la),e:Math.max(...lo),w:Math.min(...lo)}; project.boundsFrom="zone";}
   else if(project.boundsFrom==="zone"){delete project.bounds; delete project.boundsFrom;}
 }
-let pendingRole=null, focusName=false, editV=null, dragMoved=false;
+let pendingRole=null, focusName=false, editV=null, dragMoved=false, sheetOpen=false;
 const LIB_KEY="zone-mapper-lib";
 function libLoad(){try{return JSON.parse(localStorage.getItem(LIB_KEY))||{};}catch(e){return {};}}
 function libSave(lib){try{localStorage.setItem(LIB_KEY,JSON.stringify(lib));}catch(e){}}
@@ -384,8 +410,13 @@ function fitTo(pts){
   if(!pts.length){vb={x:-150,y:-150,w:300,h:300};sizeVB();render();return;}
   let x0=Infinity,y0=Infinity,x1=-Infinity,y1=-Infinity;
   pts.forEach(p=>{x0=Math.min(x0,p.x);y0=Math.min(y0,p.y);x1=Math.max(x1,p.x);y1=Math.max(y1,p.y);});
-  const w=Math.max(80,(x1-x0)*1.3),h=Math.max(80,(y1-y0)*1.3);
-  vb={x:(x0+x1)/2-w/2,y:(y0+y1)/2-h/2,w,h}; sizeVB(); render();
+  // ให้เนื้อหาอยู่ในส่วนที่มองเห็น (ระหว่างแถบบนกับแผงล่าง)
+  const st=stage.getBoundingClientRect(), hd=document.querySelector("header").getBoundingClientRect(), pr=panel.getBoundingClientRect();
+  const top=Math.min(st.height*.35,Math.max(0,hd.bottom-st.top+40)), bot=(getComputedStyle(panel).display!=="none"&&innerWidth<900)?Math.min(st.height*.5,Math.max(0,st.bottom-pr.top)):0;
+  const vis=Math.max(.3,(st.height-top-bot)/st.height), visW=innerWidth>=900?Math.max(.4,(st.width-400)/st.width):1;
+  const w=Math.max(80,(x1-x0)*1.25/visW),h=Math.max(80,(y1-y0)*1.25/vis);
+  vb={x:(x0+x1)/2-w/2,y:(y0+y1)/2-h/2,w,h}; sizeVB();
+  vb.y+=(bot-top)/2*vb.h/Math.max(1,st.height); if(visW<1) vb.x+=200*vb.w/Math.max(1,st.width); render();
 }
 function fit(){fitTo();}
 function follow(){ if(!me) return; const p=proj(me.lat,me.lng); const m=vb.w*.15;
@@ -579,13 +610,13 @@ function renderPanel(){
     if(undoBuf) h+=`<div class="undo"><span>${esc(undoBuf.msg)}</span><button class="btn" data-act="restore">↶ เอากลับ</button></div>`;
     if(pendingRec) h+=`<div class="resume"><b>มีเส้นที่บันทึกค้างไว้ ${pendingRec.points.length} จุด (${fmtM(pendingRec.dist||0)})</b>
       <div class="row" style="margin-top:8px"><button class="btn rec" data-act="resumeRec">▶︎ บันทึกต่อ</button><button class="btn ghost warn" data-act="discardRec">ทิ้ง</button></div></div>`;
-    h+=`<div class="row">
-      <button class="btn primary" data-act="startRec">🚶 เดินหรือขับรอบโซน</button>
-      <button class="btn" data-act="startDraw">✏️ วาดเอง</button>
-      <button class="btn" data-act="startPin">📍 ปักหมุดตรงนี้</button>
-    </div>
-    <div class="row" style="margin-top:8px"><button class="btn ghost" data-act="boundsMode">🗺 ขอบเขตงาน${project.bounds?" ✓":""}</button></div>`;
     const sel=project.features.find(f=>f.id===selected);
+    if(!sel) h+=`<div class="actbar">
+      <button class="act primary" data-act="startRec"><b>🚶</b>เดินรอบโซน</button>
+      <button class="act" data-act="startDraw"><b>✏️</b>วาดเอง</button>
+      <button class="act" data-act="startPin"><b>📍</b>ปักหมุด</button>
+      <button class="act" data-act="boundsMode"><b>🗺</b>ขอบเขต${project.bounds?" ✓":""}</button>
+    </div>`;
     if(sel){
       const m=sel.kind==="zone"?`พื้นที่ ${fmtA(area(sel.coords))} รอบรูป ${fmtM(length(sel.coords,true))}`:sel.kind==="path"?`ยาว ${fmtM(length(sel.coords,false))}`:`${sel.coords[0][0].toFixed(6)}, ${sel.coords[0][1].toFixed(6)}`;
       if(isBoundary(sel)) h+=`<p class="hint" style="margin-top:0">🗺 นี่คือ<b>ขอบเขตงาน</b> แผนที่ภาพวาดจะแสดงเฉพาะพื้นที่ในเส้นนี้</p>`;
@@ -621,8 +652,10 @@ function renderPanel(){
           <button class="btn ghost warn" data-act="del">ลบ${sel.kind==="zone"?"โซน":sel.kind==="path"?"ทางเดิน":"หมุด"}นี้</button>
         </div>`;
     }
-    if(project.features.length){
-      h+=`<div class="list">`+project.features.map(f=>{
+    if(project.features.length&&!sel&&!sheetOpen){
+      h+=`<button class="sheetmore" data-act="sheetToggle">▴ ดูรายการทั้งหมด (${project.features.length})</button>`;
+    }else if(project.features.length&&!sel){
+      h+=`<button class="sheetmore" data-act="sheetToggle">▾ ย่อรายการ</button><div class="list">`+project.features.map(f=>{
         const zt=f.kind==="zone"&&zoneTypes().find(x=>x[0]===f.category);
         const meta=f.kind==="zone"?(zt?zt[1]+" · ":"")+fmtA(area(f.coords)):f.kind==="path"?fmtM(length(f.coords,false)):"หมุด"+(f.photos&&f.photos.length?` · 📷${f.photos.length}`:"");
         return `<button class="item ${f.id===selected?"sel":""}" data-act="select" data-id="${f.id}"><span class="sw ${f.kind==="path"?"line":""}" style="background:${f.color};${f.kind==="pin"?"border-radius:50%":""}"></span><span class="nm">${f.icon?esc(f.icon)+" ":""}${esc(f.name)}</span><span class="meta">${meta}</span></button>`;
@@ -722,7 +755,7 @@ function renderPanel(){
       <div class="row" style="margin-top:8px"><button class="btn primary" data-act="pasteGo">นำเข้าข้อความนี้</button></div>`:""}
       <div class="row" style="margin-top:14px"><button class="btn ghost warn" data-act="clearAll">ล้างทั้งหมดและเริ่มงานใหม่</button></div><p class="hint">ประเภทโซนที่สร้างเองจะยังอยู่ ส่งออกไฟล์เก็บไว้ก่อนล้าง</p>`;
   }
-  panel.innerHTML=h; document.querySelector(".app").dataset.mode=mode;
+  panel.innerHTML=(mode==="idle"&&!project.features.find(f=>f.id===selected)?`<div class="grab" data-act="sheetToggle" role="button" aria-label="ขยายหรือย่อแผง"></div>`:"")+h; document.querySelector(".app").dataset.mode=mode; document.querySelector(".app").classList.toggle("sheet-open",sheetOpen);
   const nt=$("ntName"); if(nt) nt.oninput=()=>{newType.name=nt.value;};
   const pn=$("projName"); if(pn) pn.oninput=()=>{project.name=pn.value.slice(0,80)||"ไม่มีชื่อ"; $("pname").value=project.name; persist(); const r=panel.querySelector(".item.sel .nm"); if(r) r.textContent=project.name;};
   const lp=$("lpName"); if(lp) lp.oninput=()=>{const f=project.features.find(x=>x.id===lastPin); if(f){f.name=lp.value.slice(0,60)||"ไม่มีชื่อ"; render(); persist();}};
@@ -767,6 +800,7 @@ panel.addEventListener("click",async e=>{
   }
   else if(a==="importPick"){$("importFile").click(); return;}
   else if(a==="openImport"){mode="export";}
+  else if(a==="sheetToggle"){sheetOpen=!sheetOpen;}
   else if(a==="toggleBoundary"){const f=project.features.find(x=>x.id===selected); if(!f) return; if(isBoundary(f)) delete f.role; else {project.features.forEach(x=>{if(isBoundary(x)) delete x.role;}); f.role="boundary"; if(/^โซน \d+$/.test(f.name)) f.name="ขอบเขตงาน";} persist(); toast(isBoundary(f)?"ตั้งเป็นขอบเขตงานแล้ว":"เลิกใช้เป็นขอบเขตงานแล้ว");}
   else if(a==="pinUnzone"){const f=project.features.find(x=>x.id===selected); if(f){f.zoneId="none"; persist(); toast("เอาหมุดออกจากโซนแล้ว");}}
   else if(a==="boundWalk"){pendingRole="boundary"; if(!ensureGPS()) return; rec={points:[],paused:false,transport:"walk",dist:0,lastAcc:null,speed:null,skipped:0,gaps:0}; mode="rec"; selected=null; keepAwake(true); toast("เดินรอบขอบเขตงาน ครบรอบแล้วกด “ปิดเป็นโซน”");}
