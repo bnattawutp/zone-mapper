@@ -100,6 +100,19 @@ input.t{width:100%;border:1.5px solid var(--line);background:var(--sunk);color:v
 .undo{display:flex;align-items:center;gap:10px;background:var(--sunk);border-radius:14px;padding:8px 8px 8px 14px;margin-bottom:10px;font-size:.88rem}
 .undo span{flex:1;min-width:0}
 .undo .btn{flex:none;padding:8px 14px}
+.photos{display:flex;flex-wrap:wrap;gap:8px;margin-top:6px}
+.ph{position:relative;width:72px;height:72px;border-radius:12px;overflow:hidden;background:var(--sunk);flex:none}
+.ph img{width:100%;height:100%;object-fit:cover;display:block;cursor:zoom-in}
+.ph button{position:absolute;top:3px;right:3px;width:26px;height:26px;border-radius:50%;border:none;background:rgba(0,0,0,.6);color:#fff;font-size:12px;cursor:pointer}
+.ph button[data-confirm="1"]{background:var(--rec);width:auto;padding:0 8px;border-radius:13px}
+.phadd{width:72px;height:72px;border-radius:12px;border:1.5px dashed var(--line);background:transparent;color:var(--ink);font:500 .72rem "IBM Plex Sans Thai",system-ui,sans-serif;cursor:pointer;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px}
+.phadd b{font-size:20px;font-weight:400}
+.lastpin{background:var(--sunk);border-radius:14px;padding:10px 12px;margin:-4px 0 12px}
+.lastpin input.t{background:var(--surface)}
+.viewer{position:fixed;inset:0;background:rgba(0,0,0,.88);z-index:40;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;padding:calc(16px + env(safe-area-inset-top,0px)) 16px calc(16px + env(safe-area-inset-bottom,0px))}
+.viewer[hidden]{display:none}
+.viewer img{max-width:100%;max-height:80vh;border-radius:12px}
+.viewer .btn{flex:none;min-width:140px}
 .newtype{margin-top:10px;padding:12px;border-radius:14px;border:1.5px dashed var(--line)}
 .chips.hscroll{flex-wrap:nowrap;overflow-x:auto;margin:0 -14px 12px;padding:0 14px 4px;scrollbar-width:none}
 .chips.hscroll button{flex:none}
@@ -140,7 +153,9 @@ input.t{width:100%;border:1.5px solid var(--line);background:var(--sunk);color:v
   <section class="panel" id="panel" aria-live="polite"></section>
 </div>
 <div class="toast" id="toast" role="status"></div>
-<input type="file" id="importFile" accept=".json,.geojson,application/json,application/geo+json" hidden>
+<input type="file" id="importFile" accept=".json,.geojson,.zip,application/json,application/geo+json,application/zip" hidden>
+<input type="file" id="photoFile" accept="image/*" multiple hidden>
+<div class="viewer" id="viewer" hidden><img id="viewerImg" alt="รูปหมุด"><button class="btn" id="viewerClose">ปิด</button></div>
 
 <script>
 /* ===================== ข้อมูลและการจัดเก็บ ===================== */
@@ -263,7 +278,7 @@ function onPos(pos){
       }
     }
     if(rec.points.length<3) fitTo(); else follow();
-    renderPanel();
+    if(!(document.activeElement&&document.activeElement.tagName==="INPUT"&&panel.contains(document.activeElement))) renderPanel();
   }
   render();
 }
@@ -511,6 +526,7 @@ function renderPanel(){
       }
       h+=`<label class="f" for="fname">ชื่อ</label><input class="t" id="fname" value="${esc(sel.name)}">
         <div class="hint">${m}${sel.kind!=="pin"?` จำนวน ${sel.coords.length} จุด`:""}</div>
+        <label class="f">รูปภาพ</label>${photoStrip(sel)}
         <label class="f">สี</label><div class="colors">${COLORS.map(c=>`<button data-act="color" data-c="${c}" style="background:${c}" aria-label="สี" aria-pressed="${c===sel.color}"></button>`).join("")}</div>
         <div class="row" style="margin-top:12px">
           ${sel.kind!=="pin"?`<button class="btn" data-act="edit">ปรับจุดขอบ</button>`:""}
@@ -521,7 +537,7 @@ function renderPanel(){
     if(project.features.length){
       h+=`<div class="list">`+project.features.map(f=>{
         const zt=f.kind==="zone"&&zoneTypes().find(x=>x[0]===f.category);
-        const meta=f.kind==="zone"?(zt?zt[1]+" · ":"")+fmtA(area(f.coords)):f.kind==="path"?fmtM(length(f.coords,false)):"หมุด";
+        const meta=f.kind==="zone"?(zt?zt[1]+" · ":"")+fmtA(area(f.coords)):f.kind==="path"?fmtM(length(f.coords,false)):"หมุด"+(f.photos&&f.photos.length?` · 📷${f.photos.length}`:"");
         return `<button class="item ${f.id===selected?"sel":""}" data-act="select" data-id="${f.id}"><span class="sw ${f.kind==="path"?"line":""}" style="background:${f.color};${f.kind==="pin"?"border-radius:50%":""}"></span><span class="nm">${f.icon?esc(f.icon)+" ":""}${esc(f.name)}</span><span class="meta">${meta}</span></button>`;
       }).join("")+`</div>`;
       h+=`<div class="row" style="margin-top:14px"><button class="btn ghost warn" data-act="clearAll">ล้างทั้งหมดและเริ่มงานใหม่</button></div>`;
@@ -534,6 +550,7 @@ function renderPanel(){
     h+=`<div class="${rec.paused?"paused":""}"><h3><span class="recdot"></span>${rec.paused?"หยุดชั่วคราว":"กำลังบันทึกขอบเขต"}</h3></div>
       <label class="f" style="margin-top:0">📍 เจออะไรแตะปักหมุดตรงที่ยืนได้เลย${rec.pins?` · ปักแล้ว ${rec.pins} หมุด`:""}</label>
       <div class="chips hscroll">${PIN_TYPES.concat([["other","หมุดอื่น ๆ","📍"]]).map(p=>`<button data-act="recPin" data-cat="${p[0]}" data-n="${esc(p[1])}" data-i="${p[2]}">${pinConfirm&&pinConfirm.cat===p[0]&&Date.now()-pinConfirm.t<6000?`สัญญาณ ±${Math.round(me?me.acc:0)} ม. แตะอีกครั้ง`:`${p[2]} ${p[1]}`}</button>`).join("")}</div>
+      ${lastPinCard()}
       <div class="seg" role="group" aria-label="วิธีเดินทาง">
         <button data-act="tr" data-t="walk" aria-pressed="${rec.transport==="walk"}">🚶 เดิน</button>
         <button data-act="tr" data-t="car" aria-pressed="${rec.transport==="car"}">🚗 รถ</button>
@@ -571,7 +588,7 @@ function renderPanel(){
   else if(mode==="pin"){
     h+=`<h3>📍 ปักหมุดตรงที่ยืนอยู่</h3>
       <label class="f">แตะประเภทเพื่อปักตรงที่ยืนทันที (ปักต่อได้หลายจุด)${pinCount?` · ปักแล้ว ${pinCount} หมุด`:""}</label><div class="chips">${PIN_TYPES.map(p=>`<button data-act="recPin" data-cat="${p[0]}" data-n="${esc(p[1])}" data-i="${p[2]}">${pinConfirm&&pinConfirm.cat===p[0]&&Date.now()-pinConfirm.t<6000?`สัญญาณ ±${Math.round(me?me.acc:0)} ม. แตะอีกครั้ง`:`${p[2]} ${p[1]}`}</button>`).join("")}</div>
-      <label class="f" for="pinName" style="margin-top:14px">หรือตั้งชื่อเองแล้วกด “ปักหมุด”</label>
+      ${lastPinCard()}<label class="f" for="pinName" style="margin-top:14px">หรือตั้งชื่อเองแล้วกด “ปักหมุด”</label>
       <input class="t" id="pinName" value="${esc(nextName("pin"))}">
       <p class="hint">${me?`ตำแหน่งปัจจุบัน แม่นยำ ±${Math.round(me.acc)} ม.${me.acc>20?' <span class="warn">สัญญาณยังไม่ดี รอสักครู่ก่อนปัก</span>':""}`:"กำลังรอสัญญาณ GPS…"}</p>
       <div class="row" style="margin-top:10px">
@@ -587,22 +604,27 @@ function renderPanel(){
     h+=`<h3>ส่งออกข้อมูล</h3>
       <p class="hint" style="margin-top:0">ไฟล์ GeoJSON ใช้ต่อได้กับแพลตฟอร์มแผนที่ของเรา Google My Maps, QGIS, Mapbox และ geojson.io</p>
       <div class="row" style="margin-top:10px">
-        <button class="btn primary" data-act="download">บันทึกไฟล์ .json</button>
+        ${photoCount()?`<button class="btn primary" data-act="zip">บันทึก .zip พร้อมรูป (${photoCount()} รูป)</button>`:""}
+        <button class="btn ${photoCount()?"":"primary"}" data-act="download">บันทึกไฟล์ .json${photoCount()?" (ไม่มีรูป)":""}</button>
         <button class="btn" data-act="copy">คัดลอก GeoJSON</button>
         <button class="btn ghost" data-act="back">กลับ</button>
       </div>
-      <div class="row" style="margin-top:10px"><button class="btn" data-act="importPick">นำเข้า GeoJSON (เพิ่มต่อจากของเดิม)</button></div>
+      <div class="row" style="margin-top:10px"><button class="btn" data-act="importPick">นำเข้า GeoJSON หรือ .zip (เพิ่มต่อจากของเดิม)</button></div>
       <div class="row" style="margin-top:14px"><button class="btn ghost warn" data-act="clearAll">ล้างทั้งหมดและเริ่มงานใหม่</button></div><p class="hint">ประเภทโซนที่สร้างเองจะยังอยู่ ส่งออกไฟล์เก็บไว้ก่อนล้าง</p>`;
   }
   panel.innerHTML=h;
   const nt=$("ntName"); if(nt) nt.oninput=()=>{newType.name=nt.value;};
+  const lp=$("lpName"); if(lp) lp.oninput=()=>{const f=project.features.find(x=>x.id===lastPin); if(f){f.name=lp.value.slice(0,60)||"ไม่มีชื่อ"; render(); persist();}};
+  lp&&lp.addEventListener("keydown",e=>{if(e.key==="Enter")lp.blur();});
+  fillThumbs();
   const fn=$("fname"); if(fn) fn.oninput=()=>{const f=project.features.find(x=>x.id===selected); if(f){f.name=fn.value.slice(0,60)||"ไม่มีชื่อ"; render(); persist(); panel.querySelectorAll(".item.sel .nm").forEach(n=>n.textContent=f.name);}};
 }
 
 panel.addEventListener("click",async e=>{
+  const im=e.target.closest("img[data-ph]"); if(im){openViewer(im.src);return;}
   const b=e.target.closest("[data-act]"); if(!b) return;
   const a=b.dataset.act;
-  if(["startRec","resumeRec","startDraw","startPin","importPick"].includes(a)) undoBuf=null;
+  if(["startRec","resumeRec","startDraw","startPin","importPick"].includes(a)){undoBuf=null; lastPin=null;}
   if(a==="startRec"||a==="resumeRec"){
     if(!ensureGPS()) return;
     const p=a==="resumeRec"?pendingRec:null;
@@ -631,6 +653,12 @@ panel.addEventListener("click",async e=>{
     persist(); toast(`สร้างประเภท “${name}” แล้ว ใช้กับโซนอื่นได้ด้วย`);
   }
   else if(a==="importPick"){$("importFile").click(); return;}
+  else if(a==="phAdd"){photoTarget=b.dataset.id; $("photoFile").click(); return;}
+  else if(a==="phDel"){
+    if(b.dataset.confirm!=="1"){b.dataset.confirm="1"; b.textContent="ลบ?"; return;}
+    const f=project.features.find(x=>(x.photos||[]).includes(b.dataset.ph)); if(f){f.photos=f.photos.filter(x=>x!==b.dataset.ph); if(!f.photos.length) delete f.photos; persist(); toast("ลบรูปแล้ว");}
+  }
+  else if(a==="zip"){await downloadZip(); return;}
   else if(a==="tr"){rec.transport=b.dataset.t;}
   else if(a==="recPin"){
     if(!me){toast("ยังไม่มีสัญญาณ GPS รอสักครู่");return;}
@@ -639,7 +667,7 @@ panel.addEventListener("click",async e=>{
     pinConfirm=null;
     const name=cat==="other"?nextName("pin"):b.dataset.n;
     project.features.push({id:uid(),kind:"pin",name,category:cat,icon:b.dataset.i,acc:Math.round(me.acc||0),color:"#e0393e",coords:[[+me.lat.toFixed(7),+me.lng.toFixed(7)]],created:Date.now()});
-    if(rec) rec.pins=(rec.pins||0)+1; else pinCount++; persist(); toast(`ปัก ${b.dataset.i} ${name} แล้ว เดินต่อได้เลย`);
+    lastPin=project.features.at(-1).id; if(rec) rec.pins=(rec.pins||0)+1; else pinCount++; persist(); toast(`ปัก ${b.dataset.i} ${name} แล้ว เดินต่อได้เลย`);
   }
   else if(a==="pause"){rec.paused=!rec.paused;}
   else if(a==="demo"){stopGPS(); startDemo();}
@@ -718,6 +746,54 @@ $("exportBtn").onclick=()=>{
   mode="export"; renderPanel();
 };
 
+/* ===================== รูปภาพ (เก็บใน IndexedDB ของเครื่อง) ===================== */
+const PDB=(()=>{let dbp;
+  const open=()=>dbp||(dbp=new Promise((res,rej)=>{const r=indexedDB.open("zone-mapper-photos",1);r.onupgradeneeded=()=>r.result.createObjectStore("p");r.onsuccess=()=>res(r.result);r.onerror=()=>{dbp=null;rej(r.error);};}));
+  const tx=async(mode,fn)=>{const db=await open();return new Promise((res,rej)=>{const t=db.transaction("p",mode),r=fn(t.objectStore("p"));t.oncomplete=()=>res(r.result);t.onerror=()=>rej(t.error);});};
+  return {put:(k,v)=>tx("readwrite",s=>s.put(v,k)),get:k=>tx("readonly",s=>s.get(k)),del:k=>tx("readwrite",s=>s.delete(k)),keys:()=>tx("readonly",s=>s.getAllKeys())};
+})();
+let lastPin=null, photoTarget=null; const photoURL=new Map();
+const photoCount=()=>project.features.reduce((n,f)=>n+(f.photos?f.photos.length:0),0);
+async function thumbURL(id){if(photoURL.has(id))return photoURL.get(id);const b=await PDB.get(id).catch(()=>null);if(!b)return null;const u=URL.createObjectURL(b);photoURL.set(id,u);return u;}
+async function fillThumbs(){for(const im of panel.querySelectorAll("img[data-ph]")){const u=await thumbURL(im.dataset.ph); if(u) im.src=u; else im.closest(".ph").style.opacity=.35;}}
+function photoStrip(f){
+  const ids=f.photos||[];
+  return `<div class="photos">${ids.map(id=>`<span class="ph"><img data-ph="${esc(id)}" alt="รูปของ ${esc(f.name)}"><button data-act="phDel" data-ph="${esc(id)}" aria-label="ลบรูป">✕</button></span>`).join("")}${ids.length<6?`<button class="phadd" data-act="phAdd" data-id="${f.id}"><b>📷</b>${ids.length?"เพิ่มรูป":"ถ่าย/เลือกรูป"}</button>`:""}</div>`;
+}
+function lastPinCard(){
+  const f=lastPin&&project.features.find(x=>x.id===lastPin); if(!f) return "";
+  return `<div class="lastpin"><label class="f" for="lpName" style="margin-top:0">หมุดล่าสุด ${esc(f.icon||"📍")} ตั้งชื่อหรือใส่รูปได้เลย (เส้นยังบันทึกอยู่)</label><input class="t" id="lpName" value="${esc(f.name)}" enterkeyhint="done">${photoStrip(f)}</div>`;
+}
+async function shrinkPhoto(file){
+  const url=URL.createObjectURL(file);
+  try{const img=new Image(); img.src=url; await img.decode();
+    const k=Math.min(1,1600/Math.max(img.naturalWidth,img.naturalHeight)), c=document.createElement("canvas");
+    c.width=Math.round(img.naturalWidth*k); c.height=Math.round(img.naturalHeight*k); c.getContext("2d").drawImage(img,0,0,c.width,c.height);
+    return await new Promise(r=>c.toBlob(r,"image/jpeg",.8));
+  }finally{URL.revokeObjectURL(url);}
+}
+$("photoFile").addEventListener("change",async e=>{
+  const files=[...e.target.files]; e.target.value=""; const f=project.features.find(x=>x.id===photoTarget); if(!f||!files.length) return;
+  try{navigator.storage&&navigator.storage.persist&&navigator.storage.persist();}catch(err){}
+  toast("กำลังบันทึกรูป…"); let n=0;
+  for(const file of files){
+    if((f.photos||[]).length>=6){toast("ใส่ได้สูงสุด 6 รูปต่อหมุด");break;}
+    try{const b=await shrinkPhoto(file); if(!b) continue; const id="ph-"+uid(); await PDB.put(id,b); f.photos=(f.photos||[]).concat(id); n++;}catch(err){}
+  }
+  persist(); render(); renderPanel(); toast(n?`เพิ่มรูป ${n} รูปแล้ว`:"บันทึกรูปไม่สำเร็จ");
+});
+function openViewer(src){if(!src)return; $("viewerImg").src=src; $("viewer").hidden=false;}
+$("viewerClose").onclick=()=>{$("viewer").hidden=true;};
+$("viewer").addEventListener("click",e=>{if(e.target.id==="viewer")$("viewer").hidden=true;});
+let jszipP=null;
+function loadJSZip(){
+  if(window.JSZip) return Promise.resolve(window.JSZip);
+  return jszipP||(jszipP=new Promise((res,rej)=>{const sc=document.createElement("script");
+    sc.src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js";
+    sc.integrity="sha384-+mbV2IY1Zk/X1p/nWllGySJSUN8uMs+gUAN10Or95UBH0fpj6GfKgPmgC5EXieXG"; sc.crossOrigin="anonymous";
+    sc.onload=()=>res(window.JSZip); sc.onerror=()=>{jszipP=null;rej(new Error("jszip"));}; document.head.appendChild(sc);}));
+}
+
 /* ===================== ส่งออก ===================== */
 function geojson(){
   return JSON.stringify({type:"FeatureCollection",name:project.name,zone_types:zoneTypes().map(t=>({id:t[0],name:t[1],color:t[2],icon:t[3],custom:t[0].startsWith("custom-")})),features:project.features.map(f=>{
@@ -727,13 +803,28 @@ function geojson(){
     if(f.category) props.category=f.category;
     if(f.icon) props.icon=f.icon;
     if(f.acc) props.gps_accuracy_m=f.acc;
+    if(f.photos&&f.photos.length) props.photos=f.photos.map(id=>`photos/${id}.jpg`);
     if(f.kind==="zone") props.area_m2=Math.round(area(f.coords));
     if(f.kind==="path") props.length_m=Math.round(length(f.coords,false));
     return {type:"Feature",properties:props,geometry};
   })},null,2);
 }
+function baseName(){return (project.name||"zones").replace(/[\\/:*?"<>|]/g,"").trim()||"zones";}
+function saveBlob(blob,fname){
+  const url=URL.createObjectURL(blob); const a=document.createElement("a"); a.href=url; a.download=fname;
+  document.body.appendChild(a); a.click(); a.remove(); setTimeout(()=>URL.revokeObjectURL(url),8000);
+}
+async function downloadZip(){
+  try{
+    toast("กำลังรวมไฟล์และรูป…");
+    const Z=await loadJSZip(), zip=new Z(); zip.file(baseName()+".geojson",geojson()); let miss=0;
+    for(const id of project.features.flatMap(f=>f.photos||[])){const b=await PDB.get(id).catch(()=>null); if(b) zip.file(`photos/${id}.jpg`,b); else miss++;}
+    saveBlob(await zip.generateAsync({type:"blob"}),baseName()+".zip");
+    toast(miss?`บันทึก .zip แล้ว (หารูปไม่เจอ ${miss} รูป)`:"บันทึก .zip แล้ว (ดูในโฟลเดอร์ดาวน์โหลด)");
+  }catch(e){toast("ทำไฟล์ .zip ไม่สำเร็จ ต้องต่อเน็ตครั้งแรกที่ใช้ปุ่มนี้");}
+}
 async function download(){
-  const fname=(project.name||"zones").replace(/[\\/:*?"<>|]/g,"").trim()+".json";
+  const fname=baseName()+".json";
   try{
     const dl=window.claude&&window.claude.use?await window.claude.use("downloads"):null;
     if(!dl){
@@ -751,7 +842,14 @@ async function download(){
 $("importFile").addEventListener("change",async e=>{
   const file=e.target.files[0]; e.target.value=""; if(!file) return;
   try{
-    const gj=JSON.parse(await file.text()); const list=gj.type==="FeatureCollection"?gj.features:[gj]; let n=0;
+    let gj; const photoMap={}; let np=0;
+    if(/\.zip$/i.test(file.name)||/zip/.test(file.type)){
+      const Z=await loadJSZip(), z=await Z.loadAsync(file), all=Object.values(z.files).filter(x=>!x.dir);
+      const gf=all.find(x=>/\.(geo)?json$/i.test(x.name)); if(!gf) throw new Error("no geojson");
+      gj=JSON.parse(await gf.async("string"));
+      for(const x of all) if(/^photos\/[^/]+\.(jpe?g|png|webp)$/i.test(x.name)){const id="ph-"+uid(); await PDB.put(id,new Blob([await x.async("arraybuffer")],{type:"image/jpeg"})); photoMap[x.name]=id; np++;}
+    }else gj=JSON.parse(await file.text());
+    const list=gj.type==="FeatureCollection"?gj.features:[gj]; let n=0;
     (list||[]).forEach(ft=>{
       const g=ft&&ft.geometry, pr=(ft&&ft.properties)||{}; if(!g) return;
       const ll=c=>[+(+c[1]).toFixed(7),+(+c[0]).toFixed(7)];
@@ -765,6 +863,7 @@ $("importFile").addEventListener("change",async e=>{
       const f={id:uid(),kind,name:String(pr.name||nextName(kind)).slice(0,60),color,coords,created:Date.now()};
       if(pr.category) f.category=String(pr.category).slice(0,40);
       if(pr.icon) f.icon=String(pr.icon).slice(0,8);
+      if(Array.isArray(pr.photos)){const ids=pr.photos.map(x=>photoMap[x]).filter(Boolean); if(ids.length) f.photos=ids;}
       project.features.push(f); n++;
     });
     if(Array.isArray(gj.zone_types)) gj.zone_types.filter(t=>t&&t.custom&&t.id&&t.name).forEach(t=>{
@@ -774,8 +873,8 @@ $("importFile").addEventListener("change",async e=>{
     if(!project.origin&&project.features.length){const c=project.features[0].coords[0];project.origin={lat:c[0],lng:c[1]};}
     if(!n){toast("ไม่พบโซน ทางเดิน หรือหมุดในไฟล์นี้");return;}
     if(gj.name&&project.name==="งานใหม่"){project.name=String(gj.name).slice(0,80);$("pname").value=project.name;}
-    mode="idle"; persist(); render(); renderPanel(); fit(); toast(`นำเข้า ${n} รายการแล้ว`);
-  }catch(err){toast("อ่านไฟล์ไม่ได้ ต้องเป็นไฟล์ GeoJSON");}
+    mode="idle"; persist(); render(); renderPanel(); fit(); toast(`นำเข้า ${n} รายการแล้ว${np?` พร้อมรูป ${np} รูป`:""}`);
+  }catch(err){toast("อ่านไฟล์ไม่ได้ ต้องเป็นไฟล์ GeoJSON หรือ .zip ที่ส่งออกจากแอปนี้");}
 });
 
 /* ===================== อื่น ๆ ===================== */
@@ -783,7 +882,10 @@ let tt; function toast(t){const el=$("toast"); el.textContent=t; el.classList.ad
 
 $("pname").value=project.name;
 sizeVB(); render(); renderPanel();
-initStore().then(()=>{$("pname").value=project.name; renderPanel(); fit();});
+initStore().then(()=>{$("pname").value=project.name; renderPanel(); fit();
+  // ล้างรูปที่ไม่มีหมุดไหนใช้แล้ว (เฉพาะตอนมีข้อมูลอยู่ เพื่อไม่ลบรูปถ้าโหลดข้อมูลไม่ขึ้น)
+  if(project.features.length) PDB.keys().then(ks=>{const used=new Set(project.features.flatMap(f=>f.photos||[])); ks.forEach(k=>{if(!used.has(k)) PDB.del(k);});}).catch(()=>{});
+});
 </script>
 </body>
 </html>
