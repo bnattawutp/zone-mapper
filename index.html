@@ -92,6 +92,9 @@ input.t{width:100%;border:1.5px solid var(--line);background:var(--sunk);color:v
 .icons{display:grid;grid-template-columns:repeat(auto-fill,minmax(40px,1fr));gap:4px}
 .icons button{height:40px;border:2px solid transparent;border-radius:10px;background:var(--sunk);font-size:20px;cursor:pointer}
 .icons button[aria-pressed="true"]{border-color:var(--accent);background:var(--surface)}
+.undo{display:flex;align-items:center;gap:10px;background:var(--sunk);border-radius:14px;padding:8px 8px 8px 14px;margin-bottom:10px;font-size:.88rem}
+.undo span{flex:1;min-width:0}
+.undo .btn{flex:none;padding:8px 14px}
 .newtype{margin-top:10px;padding:12px;border-radius:14px;border:1.5px dashed var(--line)}
 .chips .dot{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:6px;vertical-align:-1px;box-shadow:0 0 0 1.5px var(--surface)}
 .chips button[aria-pressed="true"]{background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}
@@ -136,6 +139,7 @@ const COLORS=["#e8505b","#f39c12","#2bb673","#3d8bfd","#9b59b6","#14b8a6","#ec48
 const PIN_TYPES=[["landmark","แลนด์มาร์ค","⭐"],["entrance","ทางเข้า","🚪"],["exit","ทางออก","🏃"],["toilet","ห้องน้ำ","🚻"],["stage","เวที","🎤"],["food","ร้านอาหาร","🍴"],["firstaid","ปฐมพยาบาล","⛑️"],["info","ประชาสัมพันธ์","ℹ️"],["parking","ที่จอดรถ","🅿️"],["photo","จุดถ่ายรูป","📷"],["show","จุดชมโชว์","🎆"]];
 const ZONE_TYPES=[["food","อาหาร","#f39c12","🍜"],["flower","สวนดอกไม้","#ec4899","🌸"],["shop","ร้านค้า","#9b59b6","🛍️"],["stage","เวที/การแสดง","#e8505b","🎭"],["rest","พักผ่อน","#2bb673","🌳"],["kids","กิจกรรมเด็ก","#3d8bfd","🧸"],["parking","ที่จอดรถ","#64748b","🅿️"],["restricted","ห้ามเข้า","#7f1d1d","⛔"]];
 const ICONS=["📍","⭐","🍜","🍴","☕","🧋","🍦","🌸","🌷","🌳","🌿","🛍️","🎁","🎭","🎤","🎵","🎆","🎡","🧸","🛝","🐘","🦒","🏛️","⛲","💧","🪑","⛺","🚻","⛑️","ℹ️","📷","🅿️","🚪","⛔","♿","🧒"];
+let undoBuf=null; // {msg, data} สำหรับปุ่ม "เอากลับ"
 let newType=null; // ฟอร์มสร้างประเภทโซนใหม่
 function zoneTypes(){return ZONE_TYPES.concat((project.types||[]).map(t=>[t.id,t.name,t.color,t.icon]));}
 const DEFAULT_ORIGIN={lat:18.8317,lng:98.9675}; // สวน อบจ.เชียงใหม่
@@ -422,6 +426,7 @@ function nextName(kind){const n=project.features.filter(f=>f.kind===kind).length
 function renderPanel(){
   let h="";
   if(mode==="idle"){
+    if(undoBuf) h+=`<div class="undo"><span>${esc(undoBuf.msg)}</span><button class="btn" data-act="restore">↶ เอากลับ</button></div>`;
     if(pendingRec) h+=`<div class="resume"><b>มีเส้นที่บันทึกค้างไว้ ${pendingRec.points.length} จุด (${fmtM(pendingRec.dist||0)})</b>
       <div class="row" style="margin-top:8px"><button class="btn rec" data-act="resumeRec">▶︎ บันทึกต่อ</button><button class="btn ghost warn" data-act="discardRec">ทิ้ง</button></div></div>`;
     h+=`<div class="row">
@@ -434,6 +439,8 @@ function renderPanel(){
       const m=sel.kind==="zone"?`พื้นที่ ${fmtA(area(sel.coords))} รอบรูป ${fmtM(length(sel.coords,true))}`:sel.kind==="path"?`ยาว ${fmtM(length(sel.coords,false))}`:`${sel.coords[0][0].toFixed(6)}, ${sel.coords[0][1].toFixed(6)}`;
       if(sel.kind==="zone"){
         h+=`<label class="f">ประเภทโซน</label><div class="chips">${zoneTypes().map(t=>`<button data-act="ztype" data-cat="${esc(t[0])}" aria-pressed="${sel.category===t[0]}" style="box-shadow:inset 4px 0 0 ${esc(t[2])}">${esc(t[3])} ${esc(t[1])}</button>`).join("")}<button data-act="ntOpen" aria-pressed="${!!newType}">＋ สร้างประเภทเอง</button></div>`;
+        const ct=(project.types||[]).find(t=>t.id===sel.category);
+        if(sel.category) h+=`<div class="row" style="margin-top:8px">${ct?`<button class="btn ghost warn" data-act="delType" data-cat="${esc(ct.id)}">ลบประเภท “${esc(ct.name)}”</button>`:""}<button class="btn ghost" data-act="clearType">ไม่ระบุประเภท</button></div>`;
         if(newType) h+=`<div class="newtype">
           <label class="f" for="ntName">ชื่อประเภทใหม่</label><input class="t" id="ntName" placeholder="เช่น ลานโคมไฟ" value="${esc(newType.name)}">
           <label class="f">ไอคอน</label><div class="icons">${ICONS.map(i=>`<button data-act="ntIcon" data-i="${i}" aria-pressed="${i===newType.icon}">${i}</button>`).join("")}</div>
@@ -447,7 +454,7 @@ function renderPanel(){
         <div class="row" style="margin-top:12px">
           ${sel.kind!=="pin"?`<button class="btn" data-act="edit">ปรับจุดขอบ</button>`:""}
           <button class="btn ghost" data-act="deselect">เสร็จ</button>
-          <button class="btn ghost warn" data-act="del">ลบ</button>
+          <button class="btn ghost warn" data-act="del">ลบ${sel.kind==="zone"?"โซน":sel.kind==="path"?"ทางเดิน":"หมุด"}นี้</button>
         </div>`;
     }
     if(project.features.length){
@@ -456,6 +463,7 @@ function renderPanel(){
         const meta=f.kind==="zone"?(zt?zt[1]+" · ":"")+fmtA(area(f.coords)):f.kind==="path"?fmtM(length(f.coords,false)):"หมุด";
         return `<button class="item ${f.id===selected?"sel":""}" data-act="select" data-id="${f.id}"><span class="sw ${f.kind==="path"?"line":""}" style="background:${f.color};${f.kind==="pin"?"border-radius:50%":""}"></span><span class="nm">${f.icon?esc(f.icon)+" ":""}${esc(f.name)}</span><span class="meta">${meta}</span></button>`;
       }).join("")+`</div>`;
+      h+=`<div class="row" style="margin-top:14px"><button class="btn ghost warn" data-act="clearAll">ล้างทั้งหมดและเริ่มงานใหม่</button></div>`;
     }else{
       h+=`<p class="hint">เดินหรือขับรถไปตามขอบเขตจริงของแต่ละโซน ระบบจะบันทึกเส้นทางจาก GPS แล้วปิดเป็นโซนให้ ไม่มีสัญญาณหรืออยากลองก่อน กด “ทดลองจำลอง” ในหน้าบันทึกได้</p>`;
     }
@@ -520,7 +528,7 @@ function renderPanel(){
         <button class="btn ghost" data-act="back">กลับ</button>
       </div>
       <div class="row" style="margin-top:10px"><button class="btn" data-act="importPick">นำเข้า GeoJSON (เพิ่มต่อจากของเดิม)</button></div>
-      <div class="row" style="margin-top:14px"><button class="btn ghost warn" data-act="clearAll">ลบทั้งหมดและเริ่มงานใหม่</button></div>`;
+      <div class="row" style="margin-top:14px"><button class="btn ghost warn" data-act="clearAll">ล้างทั้งหมดและเริ่มงานใหม่</button></div><p class="hint">ประเภทโซนที่สร้างเองจะยังอยู่ ส่งออกไฟล์เก็บไว้ก่อนล้าง</p>`;
   }
   panel.innerHTML=h;
   const nt=$("ntName"); if(nt) nt.oninput=()=>{newType.name=nt.value;};
@@ -530,6 +538,7 @@ function renderPanel(){
 panel.addEventListener("click",async e=>{
   const b=e.target.closest("[data-act]"); if(!b) return;
   const a=b.dataset.act;
+  if(["startRec","resumeRec","startDraw","startPin","importPick"].includes(a)) undoBuf=null;
   if(a==="startRec"||a==="resumeRec"){
     if(!ensureGPS()) return;
     const p=a==="resumeRec"?pendingRec:null;
@@ -588,13 +597,35 @@ panel.addEventListener("click",async e=>{
   else if(a==="edit"){mode="edit";}
   else if(a==="deselectEdit"){mode="idle";}
   else if(a==="deselect"){selected=null;}
-  else if(a==="del"){project.features=project.features.filter(f=>f.id!==selected); selected=null; persist(); toast("ลบแล้ว");}
+  else if(a==="del"){
+    const i=project.features.findIndex(f=>f.id===selected); if(i<0) return;
+    const f=project.features[i]; undoBuf={msg:`ลบ “${f.name}” แล้ว`,kind:"feature",f,i};
+    project.features.splice(i,1); selected=null; mode="idle"; persist();
+  }
+  else if(a==="restore"&&undoBuf){
+    const u=undoBuf; undoBuf=null;
+    if(u.kind==="feature"){project.features.splice(Math.min(u.i,project.features.length),0,u.f); selected=u.f.id;}
+    else if(u.kind==="type"){project.types=(project.types||[]).concat(u.t); u.used.forEach(([id,cat,icon])=>{const f=project.features.find(x=>x.id===id); if(f){f.category=cat;f.icon=icon;}});}
+    else if(u.kind==="all"){project=u.project; $("pname").value=project.name; selected=null;}
+    persist(); toast("เอากลับมาแล้ว"); fit();
+  }
+  else if(a==="clearType"){const f=project.features.find(x=>x.id===selected); if(f){delete f.category; delete f.icon; persist();}}
+  else if(a==="delType"){
+    const id=b.dataset.cat, t=(project.types||[]).find(x=>x.id===id); if(!t) return;
+    if(b.dataset.confirm!=="1"){b.dataset.confirm="1"; b.textContent=`แตะอีกครั้งเพื่อลบประเภท “${t.name}”`; return;}
+    const used=project.features.filter(f=>f.category===id).map(f=>[f.id,f.category,f.icon]);
+    project.types=project.types.filter(x=>x.id!==id);
+    project.features.forEach(f=>{if(f.category===id){delete f.category; delete f.icon;}});
+    undoBuf={msg:`ลบประเภท “${t.name}” แล้ว${used.length?` (โซนที่ใช้อยู่ ${used.length} โซนกลายเป็นไม่ระบุประเภท)`:""}`,kind:"type",t,used}; persist();
+  }
   else if(a==="back"){mode="idle";}
   else if(a==="download"){await download();}
   else if(a==="copy"){try{await navigator.clipboard.writeText(geojson());toast("คัดลอก GeoJSON แล้ว");}catch(err){toast("คัดลอกไม่สำเร็จ ลองใช้ “บันทึกไฟล์” แทน");}}
   else if(a==="clearAll"){
     if(b.dataset.confirm!=="1"){b.dataset.confirm="1"; b.textContent="แตะอีกครั้งเพื่อยืนยันการลบทั้งหมด"; return;}
-    project={name:"งานใหม่",origin:null,features:[]}; $("pname").value=project.name; selected=null; mode="idle"; persist(); toast("เริ่มงานใหม่แล้ว");
+    undoBuf={msg:`ล้างทั้งหมดแล้ว (${project.features.length} รายการ)`,kind:"all",project:JSON.parse(JSON.stringify(project))};
+    stopDemo(); clearRecDraft(); pendingRec=null;
+    project={name:"งานใหม่",origin:null,features:[],types:project.types||[]}; $("pname").value=project.name; selected=null; newType=null; mode="idle"; persist();
   }
   if(mode!=="draw") $("stage").classList.remove("drawing");
   render(); renderPanel();
