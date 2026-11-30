@@ -54,6 +54,8 @@ svg#cv{width:100%;height:100%;display:block;user-select:none;-webkit-user-select
 .maptools{position:absolute;right:12px;bottom:12px;display:flex;flex-direction:column;gap:8px}
 .mt{width:44px;height:44px;border-radius:50%;border:none;background:var(--surface);color:var(--ink);box-shadow:var(--shadow);font-size:18px;cursor:pointer;display:grid;place-items:center}
 .mt.on{background:var(--accent);color:var(--accent-ink)}
+.app.big .panel{max-height:24vh}
+@media (min-width:900px){.app.big .panel{width:300px}}
 .empty{position:absolute;inset:0;display:grid;place-items:center;text-align:center;padding:30px;color:var(--muted);pointer-events:none;line-height:1.6}
 .empty strong{display:block;color:var(--ink);font-size:1.05rem;margin-bottom:4px}
 .panel{background:var(--surface);margin:10px;border-radius:20px;box-shadow:var(--shadow);padding:14px;max-height:46vh;overflow:auto}
@@ -146,6 +148,9 @@ input.t{width:100%;border:1.5px solid var(--line);background:var(--sunk);color:v
     <div class="overlay north" aria-hidden="true">N</div>
     <div class="overlay scale"><div class="bar" id="scaleBar"></div><div id="scaleTxt"></div></div>
     <div class="maptools">
+      <button class="mt" id="bigBtn" aria-label="ขยายแผนที่" aria-pressed="false">⛶</button>
+      <button class="mt" id="zinBtn" aria-label="ซูมเข้า">＋</button>
+      <button class="mt" id="zoutBtn" aria-label="ซูมออก">－</button>
       <button class="mt" id="meBtn" aria-label="แสดงตำแหน่งของฉัน">◎</button>
       <button class="mt" id="fitBtn" aria-label="ดูทั้งหมด">⤢</button>
     </div>
@@ -494,6 +499,11 @@ function tap(e){
   }
 }
 $("fitBtn").onclick=fit;
+function zoomCenter(k){const r=svg.getBoundingClientRect(); zoom(r.left+r.width/2,r.top+r.height/2,k);}
+$("zinBtn").onclick=()=>zoomCenter(1/1.6);
+$("zoutBtn").onclick=()=>zoomCenter(1.6);
+$("bigBtn").onclick=()=>{const on=!document.querySelector(".app").classList.contains("big"); document.querySelector(".app").classList.toggle("big",on); $("bigBtn").classList.toggle("on",on); $("bigBtn").setAttribute("aria-pressed",on); try{localStorage.setItem("zone-mapper-big",on?"1":"");}catch(e){} requestAnimationFrame(()=>{sizeVB(); render();});};
+try{if(localStorage.getItem("zone-mapper-big")){document.querySelector(".app").classList.add("big"); $("bigBtn").classList.add("on"); $("bigBtn").setAttribute("aria-pressed","true");}}catch(e){}
 $("meBtn").onclick=()=>{showMe=!showMe; $("meBtn").classList.toggle("on",showMe); if(showMe){if(ensureGPS())toast("กำลังหาตำแหน่งของคุณ…");}else if(mode==="idle"&&!demo)stopGPS(); render();};
 
 /* ===================== แผงควบคุม ===================== */
