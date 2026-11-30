@@ -89,6 +89,11 @@ input.t{width:100%;border:1.5px solid var(--line);background:var(--sunk);color:v
 .resume{background:color-mix(in srgb,var(--rec) 12%,var(--surface));border:1.5px solid var(--rec);border-radius:14px;padding:12px;margin-bottom:10px;font-size:.9rem}
 .chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
 .chips button{border:1.5px solid var(--line);background:var(--sunk);color:var(--ink);border-radius:999px;padding:8px 12px;font:500 .85rem "IBM Plex Sans Thai",system-ui,sans-serif;cursor:pointer;min-height:38px}
+.icons{display:grid;grid-template-columns:repeat(auto-fill,minmax(40px,1fr));gap:4px}
+.icons button{height:40px;border:2px solid transparent;border-radius:10px;background:var(--sunk);font-size:20px;cursor:pointer}
+.icons button[aria-pressed="true"]{border-color:var(--accent);background:var(--surface)}
+.newtype{margin-top:10px;padding:12px;border-radius:14px;border:1.5px dashed var(--line)}
+.chips .dot{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:6px;vertical-align:-1px;box-shadow:0 0 0 1.5px var(--surface)}
 .chips button[aria-pressed="true"]{background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}
 @media (min-width:900px){
   .app{flex-direction:row;flex-wrap:wrap}
@@ -128,7 +133,11 @@ input.t{width:100%;border:1.5px solid var(--line);background:var(--sunk);color:v
 <script>
 /* ===================== ข้อมูลและการจัดเก็บ ===================== */
 const COLORS=["#e8505b","#f39c12","#2bb673","#3d8bfd","#9b59b6","#14b8a6","#ec4899","#84cc16"];
-const PIN_TYPES=[["entrance","ทางเข้า"],["exit","ทางออก"],["toilet","ห้องน้ำ"],["stage","เวที"],["food","ร้านอาหาร"],["firstaid","ปฐมพยาบาล"],["info","ประชาสัมพันธ์"],["parking","ที่จอดรถ"],["photo","จุดถ่ายรูป"],["show","จุดชมโชว์"]];
+const PIN_TYPES=[["landmark","แลนด์มาร์ค","⭐"],["entrance","ทางเข้า","🚪"],["exit","ทางออก","🏃"],["toilet","ห้องน้ำ","🚻"],["stage","เวที","🎤"],["food","ร้านอาหาร","🍴"],["firstaid","ปฐมพยาบาล","⛑️"],["info","ประชาสัมพันธ์","ℹ️"],["parking","ที่จอดรถ","🅿️"],["photo","จุดถ่ายรูป","📷"],["show","จุดชมโชว์","🎆"]];
+const ZONE_TYPES=[["food","อาหาร","#f39c12","🍜"],["flower","สวนดอกไม้","#ec4899","🌸"],["shop","ร้านค้า","#9b59b6","🛍️"],["stage","เวที/การแสดง","#e8505b","🎭"],["rest","พักผ่อน","#2bb673","🌳"],["kids","กิจกรรมเด็ก","#3d8bfd","🧸"],["parking","ที่จอดรถ","#64748b","🅿️"],["restricted","ห้ามเข้า","#7f1d1d","⛔"]];
+const ICONS=["📍","⭐","🍜","🍴","☕","🧋","🍦","🌸","🌷","🌳","🌿","🛍️","🎁","🎭","🎤","🎵","🎆","🎡","🧸","🛝","🐘","🦒","🏛️","⛲","💧","🪑","⛺","🚻","⛑️","ℹ️","📷","🅿️","🚪","⛔","♿","🧒"];
+let newType=null; // ฟอร์มสร้างประเภทโซนใหม่
+function zoneTypes(){return ZONE_TYPES.concat((project.types||[]).map(t=>[t.id,t.name,t.color,t.icon]));}
 const DEFAULT_ORIGIN={lat:18.8317,lng:98.9675}; // สวน อบจ.เชียงใหม่
 let project={name:"งานใหม่",origin:null,features:[]};
 let store={kind:"none",save:async()=>{}};
@@ -334,11 +343,11 @@ function render(){
   project.features.forEach(f=>{
     if(f.kind==="zone"&&f.coords.length>2){
       let cx=0,cy=0; f.coords.forEach(c=>{const q=proj(c[0],c[1]);cx+=q.x;cy+=q.y;}); cx/=f.coords.length; cy/=f.coords.length;
-      s+=`<text x="${cx}" y="${cy}" text-anchor="middle" dominant-baseline="middle" font-size="${13*u}" font-weight="600" fill="var(--ink)" paint-order="stroke" stroke="var(--paper)" stroke-width="${4*u}">${esc(f.name)}</text>`;
+      s+=`<text x="${cx}" y="${cy}" text-anchor="middle" dominant-baseline="middle" font-size="${13*u}" font-weight="600" fill="var(--ink)" paint-order="stroke" stroke="var(--paper)" stroke-width="${4*u}">${f.icon?esc(f.icon)+" ":""}${esc(f.name)}</text>`;
     }
     if(f.kind==="pin"){
-      const q=proj(f.coords[0][0],f.coords[0][1]), r=9*u;
-      s+=`<g data-f="${f.id}"><circle cx="${q.x}" cy="${q.y}" r="${r}" fill="${f.color}" stroke="var(--paper)" stroke-width="${3*u}"/>
+      const q=proj(f.coords[0][0],f.coords[0][1]), r=(f.icon?13:9)*u;
+      s+=`<g data-f="${f.id}"><circle cx="${q.x}" cy="${q.y}" r="${r}" fill="${f.icon?"var(--surface)":f.color}" stroke="${f.icon?f.color:"var(--paper)"}" stroke-width="${3*u}"/>${f.icon?`<text x="${q.x}" y="${q.y}" text-anchor="middle" dominant-baseline="central" font-size="${14*u}">${esc(f.icon)}</text>`:""}
           <text x="${q.x}" y="${q.y-r-5*u}" text-anchor="middle" font-size="${12*u}" font-weight="600" fill="var(--ink)" paint-order="stroke" stroke="var(--paper)" stroke-width="${4*u}">${esc(f.name)}</text></g>`;
     }
   });
@@ -423,6 +432,15 @@ function renderPanel(){
     const sel=project.features.find(f=>f.id===selected);
     if(sel){
       const m=sel.kind==="zone"?`พื้นที่ ${fmtA(area(sel.coords))} รอบรูป ${fmtM(length(sel.coords,true))}`:sel.kind==="path"?`ยาว ${fmtM(length(sel.coords,false))}`:`${sel.coords[0][0].toFixed(6)}, ${sel.coords[0][1].toFixed(6)}`;
+      if(sel.kind==="zone"){
+        h+=`<label class="f">ประเภทโซน</label><div class="chips">${zoneTypes().map(t=>`<button data-act="ztype" data-cat="${esc(t[0])}" aria-pressed="${sel.category===t[0]}" style="box-shadow:inset 4px 0 0 ${esc(t[2])}">${esc(t[3])} ${esc(t[1])}</button>`).join("")}<button data-act="ntOpen" aria-pressed="${!!newType}">＋ สร้างประเภทเอง</button></div>`;
+        if(newType) h+=`<div class="newtype">
+          <label class="f" for="ntName">ชื่อประเภทใหม่</label><input class="t" id="ntName" placeholder="เช่น ลานโคมไฟ" value="${esc(newType.name)}">
+          <label class="f">ไอคอน</label><div class="icons">${ICONS.map(i=>`<button data-act="ntIcon" data-i="${i}" aria-pressed="${i===newType.icon}">${i}</button>`).join("")}</div>
+          <label class="f">สี</label><div class="colors">${COLORS.map(c=>`<button data-act="ntColor" data-c="${c}" style="background:${c}" aria-label="สี" aria-pressed="${c===newType.color}"></button>`).join("")}</div>
+          <div class="row" style="margin-top:10px"><button class="btn primary" data-act="ntSave">${newType.icon} สร้างและใช้กับโซนนี้</button><button class="btn ghost" data-act="ntCancel">ยกเลิก</button></div>
+        </div>`;
+      }
       h+=`<label class="f" for="fname">ชื่อ</label><input class="t" id="fname" value="${esc(sel.name)}">
         <div class="hint">${m}${sel.kind!=="pin"?` จำนวน ${sel.coords.length} จุด`:""}</div>
         <label class="f">สี</label><div class="colors">${COLORS.map(c=>`<button data-act="color" data-c="${c}" style="background:${c}" aria-label="สี" aria-pressed="${c===sel.color}"></button>`).join("")}</div>
@@ -434,8 +452,9 @@ function renderPanel(){
     }
     if(project.features.length){
       h+=`<div class="list">`+project.features.map(f=>{
-        const meta=f.kind==="zone"?fmtA(area(f.coords)):f.kind==="path"?fmtM(length(f.coords,false)):"หมุด";
-        return `<button class="item ${f.id===selected?"sel":""}" data-act="select" data-id="${f.id}"><span class="sw ${f.kind==="path"?"line":""}" style="background:${f.color};${f.kind==="pin"?"border-radius:50%":""}"></span><span class="nm">${esc(f.name)}</span><span class="meta">${meta}</span></button>`;
+        const zt=f.kind==="zone"&&zoneTypes().find(x=>x[0]===f.category);
+        const meta=f.kind==="zone"?(zt?zt[1]+" · ":"")+fmtA(area(f.coords)):f.kind==="path"?fmtM(length(f.coords,false)):"หมุด";
+        return `<button class="item ${f.id===selected?"sel":""}" data-act="select" data-id="${f.id}"><span class="sw ${f.kind==="path"?"line":""}" style="background:${f.color};${f.kind==="pin"?"border-radius:50%":""}"></span><span class="nm">${f.icon?esc(f.icon)+" ":""}${esc(f.name)}</span><span class="meta">${meta}</span></button>`;
       }).join("")+`</div>`;
     }else{
       h+=`<p class="hint">เดินหรือขับรถไปตามขอบเขตจริงของแต่ละโซน ระบบจะบันทึกเส้นทางจาก GPS แล้วปิดเป็นโซนให้ ไม่มีสัญญาณหรืออยากลองก่อน กด “ทดลองจำลอง” ในหน้าบันทึกได้</p>`;
@@ -480,7 +499,7 @@ function renderPanel(){
   }
   else if(mode==="pin"){
     h+=`<h3>📍 ปักหมุดตรงที่ยืนอยู่</h3>
-      <label class="f">ประเภท</label><div class="chips">${PIN_TYPES.map(p=>`<button data-act="preset" data-cat="${p[0]}" data-n="${esc(p[1])}" aria-pressed="false">${p[1]}</button>`).join("")}</div>
+      <label class="f">ประเภท</label><div class="chips">${PIN_TYPES.map(p=>`<button data-act="preset" data-cat="${p[0]}" data-n="${esc(p[1])}" data-i="${p[2]}" aria-pressed="false">${p[2]} ${p[1]}</button>`).join("")}</div>
       <label class="f" for="pinName">ชื่อหมุด</label><input class="t" id="pinName" value="${esc(nextName("pin"))}">
       <p class="hint">${me?`ตำแหน่งปัจจุบัน แม่นยำ ±${Math.round(me.acc)} ม.${me.acc>20?' <span class="warn">สัญญาณยังไม่ดี รอสักครู่ก่อนปัก</span>':""}`:"กำลังรอสัญญาณ GPS…"}</p>
       <div class="row" style="margin-top:10px">
@@ -504,6 +523,7 @@ function renderPanel(){
       <div class="row" style="margin-top:14px"><button class="btn ghost warn" data-act="clearAll">ลบทั้งหมดและเริ่มงานใหม่</button></div>`;
   }
   panel.innerHTML=h;
+  const nt=$("ntName"); if(nt) nt.oninput=()=>{newType.name=nt.value;};
   const fn=$("fname"); if(fn) fn.oninput=()=>{const f=project.features.find(x=>x.id===selected); if(f){f.name=fn.value.slice(0,60)||"ไม่มีชื่อ"; render(); persist(); panel.querySelectorAll(".item.sel .nm").forEach(n=>n.textContent=f.name);}};
 }
 
@@ -521,7 +541,22 @@ panel.addEventListener("click",async e=>{
     if(b.dataset.confirm!=="1"){b.dataset.confirm="1"; b.textContent="แตะอีกครั้งเพื่อทิ้ง"; return;}
     pendingRec=null; clearRecDraft(); toast("ทิ้งเส้นที่ค้างไว้แล้ว");
   }
-  else if(a==="preset"){const i=$("pinName"); i.value=b.dataset.n; i.dataset.cat=b.dataset.cat; panel.querySelectorAll("[data-act=preset]").forEach(x=>x.setAttribute("aria-pressed",x===b)); return;}
+  else if(a==="preset"){const i=$("pinName"); i.value=b.dataset.n; i.dataset.cat=b.dataset.cat; i.dataset.icon=b.dataset.i; panel.querySelectorAll("[data-act=preset]").forEach(x=>x.setAttribute("aria-pressed",x===b)); return;}
+  else if(a==="ztype"){
+    const f=project.features.find(x=>x.id===selected), t=zoneTypes().find(x=>x[0]===b.dataset.cat); if(!f||!t) return;
+    applyType(f,t); persist();
+  }
+  else if(a==="ntOpen"){newType=newType?null:{name:"",icon:"📍",color:nextColor()};}
+  else if(a==="ntCancel"){newType=null;}
+  else if(a==="ntIcon"){newType.icon=b.dataset.i;}
+  else if(a==="ntColor"){newType.color=b.dataset.c;}
+  else if(a==="ntSave"){
+    const name=newType.name.trim().slice(0,40); if(!name){toast("ตั้งชื่อประเภทก่อน");$("ntName").focus();return;}
+    const t={id:"custom-"+uid(),name,icon:newType.icon,color:newType.color};
+    project.types=(project.types||[]).concat(t); newType=null;
+    const f=project.features.find(x=>x.id===selected); if(f) applyType(f,[t.id,t.name,t.color,t.icon]);
+    persist(); toast(`สร้างประเภท “${name}” แล้ว ใช้กับโซนอื่นได้ด้วย`);
+  }
   else if(a==="importPick"){$("importFile").click(); return;}
   else if(a==="tr"){rec.transport=b.dataset.t;}
   else if(a==="pause"){rec.paused=!rec.paused;}
@@ -531,7 +566,7 @@ panel.addEventListener("click",async e=>{
     const coords=simplify(rec.points,TRANSPORT[rec.transport].tol);
     const f={id:uid(),kind,name:nextName(kind),color:nextColor(),coords,created:Date.now()};
     project.features.push(f); selected=f.id; endRec(); persist();
-    toast(kind==="zone"?`บันทึก ${f.name} แล้ว พื้นที่ ${fmtA(area(coords))}`:`บันทึก ${f.name} แล้ว`);
+    toast(kind==="zone"?`บันทึก ${f.name} แล้ว พื้นที่ ${fmtA(area(coords))} เลือกประเภทโซนด้านล่างได้`:`บันทึก ${f.name} แล้ว`);
   }
   else if(a==="cancel"){ if(mode==="rec")endRec(); draft=null; mode="idle"; }
   else if(a==="startDraw"){draft={kind:"zone",color:nextColor(),coords:[]}; mode="draw"; selected=null; $("stage").classList.add("drawing");}
@@ -545,7 +580,7 @@ panel.addEventListener("click",async e=>{
   else if(a==="savePin"){
     const name=($("pinName").value||nextName("pin")).slice(0,60);
     const cat=$("pinName").dataset.cat||"other";
-    const f={id:uid(),kind:"pin",name,category:cat,acc:Math.round(me.acc||0),color:"#e0393e",coords:[[+me.lat.toFixed(7),+me.lng.toFixed(7)]],created:Date.now()};
+    const f={id:uid(),kind:"pin",name,category:cat,icon:$("pinName").dataset.icon||"📍",acc:Math.round(me.acc||0),color:"#e0393e",coords:[[+me.lat.toFixed(7),+me.lng.toFixed(7)]],created:Date.now()};
     project.features.push(f); selected=f.id; mode="idle"; if(!showMe)stopGPS(); persist(); toast(`ปักหมุด “${name}” แล้ว`);
   }
   else if(a==="select"){selected=b.dataset.id===selected?null:b.dataset.id;}
@@ -566,6 +601,10 @@ panel.addEventListener("click",async e=>{
   if(["finishZone","finishPath","finishDraw","savePin"].includes(a)) fit();
 });
 
+function applyType(f,t){
+  const auto=/^โซน \d+$/.test(f.name)||zoneTypes().some(x=>x[1]===f.name);
+  f.category=t[0]; f.color=t[2]; f.icon=t[3]; if(auto) f.name=t[1];
+}
 function endRec(){stopDemo(); clearRecDraft(); rec=null; mode="idle"; keepAwake(false); if(!showMe)stopGPS();}
 
 $("pname").addEventListener("input",e=>{project.name=e.target.value.slice(0,80); persist();});
@@ -577,11 +616,12 @@ $("exportBtn").onclick=()=>{
 
 /* ===================== ส่งออก ===================== */
 function geojson(){
-  return JSON.stringify({type:"FeatureCollection",name:project.name,features:project.features.map(f=>{
+  return JSON.stringify({type:"FeatureCollection",name:project.name,zone_types:zoneTypes().map(t=>({id:t[0],name:t[1],color:t[2],icon:t[3],custom:t[0].startsWith("custom-")})),features:project.features.map(f=>{
     const ll=f.coords.map(c=>[c[1],c[0]]);
     const geometry=f.kind==="zone"?{type:"Polygon",coordinates:[[...ll,ll[0]]]}:f.kind==="path"?{type:"LineString",coordinates:ll}:{type:"Point",coordinates:ll[0]};
     const props={name:f.name,kind:f.kind,color:f.color};
     if(f.category) props.category=f.category;
+    if(f.icon) props.icon=f.icon;
     if(f.acc) props.gps_accuracy_m=f.acc;
     if(f.kind==="zone") props.area_m2=Math.round(area(f.coords));
     if(f.kind==="path") props.length_m=Math.round(length(f.coords,false));
@@ -619,8 +659,13 @@ $("importFile").addEventListener("change",async e=>{
       if(coords.some(c=>!isFinite(c[0])||!isFinite(c[1]))) return;
       const color=/^#[0-9a-f]{6}$/i.test(pr.color||"")?pr.color:(kind==="pin"?"#e0393e":nextColor());
       const f={id:uid(),kind,name:String(pr.name||nextName(kind)).slice(0,60),color,coords,created:Date.now()};
-      if(pr.category) f.category=String(pr.category).slice(0,30);
+      if(pr.category) f.category=String(pr.category).slice(0,40);
+      if(pr.icon) f.icon=String(pr.icon).slice(0,8);
       project.features.push(f); n++;
+    });
+    if(Array.isArray(gj.zone_types)) gj.zone_types.filter(t=>t&&t.custom&&t.id&&t.name).forEach(t=>{
+      project.types=project.types||[];
+      if(!project.types.some(x=>x.id===String(t.id))) project.types.push({id:String(t.id).slice(0,40),name:String(t.name).slice(0,40),icon:String(t.icon||"📍").slice(0,8),color:/^#[0-9a-f]{6}$/i.test(t.color||"")?t.color:"#3d8bfd"});
     });
     if(!project.origin&&project.features.length){const c=project.features[0].coords[0];project.origin={lat:c[0],lng:c[1]};}
     if(!n){toast("ไม่พบโซน ทางเดิน หรือหมุดในไฟล์นี้");return;}
