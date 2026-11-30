@@ -546,6 +546,7 @@ function renderPanel(){
       }).join("")+`</div>`;
       h+=`<div class="row" style="margin-top:14px"><button class="btn ghost warn" data-act="clearAll">ล้างทั้งหมดและเริ่มงานใหม่</button></div>`;
     }else{
+      h+=`<div class="row" style="margin-top:10px"><button class="btn" data-act="openImport">⬇︎ นำเข้าข้อมูล (ไฟล์ ข้อความ หรือข้อมูลที่เตรียมไว้)</button></div>`;
       h+=`<p class="hint">เดินหรือขับรถไปตามขอบเขตจริงของแต่ละโซน ระบบจะบันทึกเส้นทางจาก GPS แล้วปิดเป็นโซนให้ ไม่มีสัญญาณหรืออยากลองก่อน กด “ทดลองจำลอง” ในหน้าบันทึกได้</p>`;
     }
   }
@@ -610,8 +611,8 @@ function renderPanel(){
       <p class="hint" style="margin-top:0">ไฟล์ GeoJSON ใช้ต่อได้กับแพลตฟอร์มแผนที่ของเรา Google My Maps, QGIS, Mapbox และ geojson.io</p>
       <div class="row" style="margin-top:10px">
         ${photoCount()?`<button class="btn primary" data-act="zip">บันทึก .zip พร้อมรูป (${photoCount()} รูป)</button>`:""}
-        <button class="btn ${photoCount()?"":"primary"}" data-act="download">บันทึกไฟล์ .json${photoCount()?" (ไม่มีรูป)":""}</button>
-        <button class="btn" data-act="copy">คัดลอก GeoJSON</button>
+        <button class="btn ${photoCount()?"":"primary"}" data-act="download" ${project.features.length?"":"disabled"}>บันทึกไฟล์ .json${photoCount()?" (ไม่มีรูป)":""}</button>
+        <button class="btn" data-act="copy" ${project.features.length?"":"disabled"}>คัดลอก GeoJSON</button>
         <button class="btn ghost" data-act="back">กลับ</button>
       </div>
       <div class="row" style="margin-top:10px"><button class="btn" data-act="importPick">นำเข้า GeoJSON หรือ .zip (เพิ่มต่อจากของเดิม)</button><button class="btn" data-act="pastePick">วาง GeoJSON ที่คัดลอกมา</button></div>
@@ -661,6 +662,7 @@ panel.addEventListener("click",async e=>{
     persist(); toast(`สร้างประเภท “${name}” แล้ว ใช้กับโซนอื่นได้ด้วย`);
   }
   else if(a==="importPick"){$("importFile").click(); return;}
+  else if(a==="openImport"){mode="export";}
   else if(a==="presetImport"){
     const f=b.dataset.file; if(!/^[\w.\-]+\.(geo)?json$/.test(f)) return;
     if(b.dataset.confirm!=="1"){b.dataset.confirm="1"; b.textContent="แตะอีกครั้งเพื่อนำเข้า (เพิ่มต่อจากของเดิม)"; return;}
@@ -770,7 +772,6 @@ $("cloudBtn").onclick=()=>{
   mode=mode==="cloud"?"idle":"cloud"; selected=null; render(); renderPanel();
 };
 $("exportBtn").onclick=()=>{
-  if(!project.features.length){toast("ยังไม่มีข้อมูลให้ส่งออก");return;}
   if(mode==="rec"||mode==="draw"){toast("บันทึกหรือยกเลิกโซนที่ทำอยู่ก่อน");return;}
   mode="export"; renderPanel();
 };
