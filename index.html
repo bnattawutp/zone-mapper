@@ -134,6 +134,7 @@ input.t{width:100%;border:1.5px solid var(--line);background:var(--sunk);color:v
       <input id="pname" aria-label="ชื่องาน" value="งานใหม่">
       <div class="status" id="status">กำลังโหลด…</div>
     </div>
+    <button class="iconbtn" id="cloudBtn" aria-label="Cloud">☁️</button>
     <button class="iconbtn" id="exportBtn">ส่งออก</button>
   </header>
 
@@ -185,6 +186,7 @@ function persist(){
   clearTimeout(saveTimer);
   saveTimer=setTimeout(async()=>{
     localSave();
+    scheduleSync();
     try{await store.save(); setStatus(statusText());}
     catch(e){setStatus("บันทึกไว้ในเครื่องนี้ (บันทึกในบัญชีไม่สำเร็จ)");}
   },700);
@@ -192,7 +194,7 @@ function persist(){
 function statusText(){
   const n=project.features.length;
   const where=store.kind==="db"?"บันทึกในบัญชีของคุณแล้ว":"บันทึกในเครื่องนี้";
-  return n?`${n} รายการ ${where}`:where;
+  return (n?`${n} รายการ ${where}`:where)+(typeof cloudLabel==="function"?cloudLabel():"");
 }
 
 async function initStore(){
@@ -600,6 +602,7 @@ function renderPanel(){
     h+=`<h3>ปรับจุดขอบ</h3><p class="hint" style="margin-top:0">ลากจุดสีเหลืองเพื่อแก้ขอบเขต</p>
       <div class="row" style="margin-top:10px"><button class="btn primary" data-act="deselectEdit">เสร็จ</button></div>`;
   }
+  else if(mode==="cloud"){ h+=cloudPanel(); }
   else if(mode==="export"){
     h+=`<h3>ส่งออกข้อมูล</h3>
       <p class="hint" style="margin-top:0">ไฟล์ GeoJSON ใช้ต่อได้กับแพลตฟอร์มแผนที่ของเรา Google My Maps, QGIS, Mapbox และ geojson.io</p>
@@ -720,6 +723,14 @@ panel.addEventListener("click",async e=>{
     undoBuf={msg:`ลบประเภท “${t.name}” แล้ว${used.length?` (โซนที่ใช้อยู่ ${used.length} โซนกลายเป็นไม่ระบุประเภท)`:""}`,kind:"type",t,used}; persist();
   }
   else if(a==="back"){mode="idle";}
+  else if(a==="signin"){cloudSignIn(); return;}
+  else if(a==="signout"){await cloudSignOut();}
+  else if(a==="syncNow"){syncNow(); }
+  else if(a==="cloudList"){await cloudList();}
+  else if(a==="cloudOpen"){
+    if(b.dataset.confirm!=="1"){b.dataset.confirm="1"; b.textContent="แตะอีกครั้ง: แทนที่งานในเครื่องด้วยงานนี้"; return;}
+    await cloudOpen(b.dataset.pid);
+  }
   else if(a==="download"){await download();}
   else if(a==="copy"){try{await navigator.clipboard.writeText(geojson());toast("คัดลอก GeoJSON แล้ว");}catch(err){toast("คัดลอกไม่สำเร็จ ลองใช้ “บันทึกไฟล์” แทน");}}
   else if(a==="clearAll"){
@@ -740,6 +751,10 @@ function applyType(f,t){
 function endRec(){stopDemo(); clearRecDraft(); rec=null; mode="idle"; keepAwake(false); if(!showMe)stopGPS();}
 
 $("pname").addEventListener("input",e=>{project.name=e.target.value.slice(0,80); persist();});
+$("cloudBtn").onclick=()=>{
+  if(mode==="rec"||mode==="draw"){toast("บันทึกหรือยกเลิกโซนที่ทำอยู่ก่อน");return;}
+  mode=mode==="cloud"?"idle":"cloud"; selected=null; render(); renderPanel();
+};
 $("exportBtn").onclick=()=>{
   if(!project.features.length){toast("ยังไม่มีข้อมูลให้ส่งออก");return;}
   if(mode==="rec"||mode==="draw"){toast("บันทึกหรือยกเลิกโซนที่ทำอยู่ก่อน");return;}
@@ -792,6 +807,128 @@ function loadJSZip(){
     sc.src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js";
     sc.integrity="sha384-+mbV2IY1Zk/X1p/nWllGySJSUN8uMs+gUAN10Or95UBH0fpj6GfKgPmgC5EXieXG"; sc.crossOrigin="anonymous";
     sc.onload=()=>res(window.JSZip); sc.onerror=()=>{jszipP=null;rej(new Error("jszip"));}; document.head.appendChild(sc);}));
+}
+
+/* ===================== Cloud: Firebase (Firestore + Google sign-in) =====================
+   ข้อมูล: projects/{pid} · projects/{pid}/features/{fid} · projects/{pid}/photos/{phid} (รูปเป็น data URL ไม่เกิน ~900 KB)
+   ทำงานแบบเก็บในเครื่องก่อน แล้วอัปขึ้น Cloud ตามหลังทุกครั้งที่แก้ไข (ออฟไลน์ก็ใช้ได้ ต่อเน็ตแล้วค่อยอัป) */
+const FIREBASE_CONFIG={ // โปรเจกต์ Firebase "zone-mapper" (ค่าสาธารณะ สิทธิ์เขียนคุมด้วย Security Rules)
+  apiKey:"AIzaSyAZfxkzzEE6Q_9Aaf5sL4dimyqylSuoBLI",
+  authDomain:"eventmap-babbd.firebaseapp.com",
+  projectId:"eventmap-babbd",
+  storageBucket:"eventmap-babbd.firebasestorage.app",
+  messagingSenderId:"179049069439",
+  appId:"1:179049069439:web:b9966d0c4f1b55a28eb84a"
+};
+const FB_V="11.0.2";
+const CLOUD={fb:null,user:null,busy:false,queued:false,state:"off",pending:0,err:"",last:0,list:null};
+let syncTimer=null;
+const SYNC_KEY="zone-mapper-sync-v1";
+function syncMetaAll(){try{return JSON.parse(localStorage.getItem(SYNC_KEY))||{};}catch(e){return {};}}
+function syncMeta(pid){const all=syncMetaAll(); return all[pid]||{p:"",f:{},ph:{}};}
+function saveSyncMeta(pid,m){try{const all=syncMetaAll(); all[pid]=m; localStorage.setItem(SYNC_KEY,JSON.stringify(all));}catch(e){}}
+function fnv(str){let h=2166136261;for(let i=0;i<str.length;i++){h^=str.charCodeAt(i);h=Math.imul(h,16777619);}return (h>>>0).toString(36);}
+function cloudLabel(){
+  if(!FIREBASE_CONFIG||!CLOUD.user) return "";
+  return {syncing:` · ☁️ กำลังอัป${CLOUD.pending?` ${CLOUD.pending}`:""}…`,ok:" · ☁️ อัปขึ้น Cloud แล้ว",error:" · ☁️ ยังอัปไม่ได้ จะลองใหม่"}[CLOUD.state]||"";
+}
+function cloudUI(){ setStatus(statusText()); $("cloudBtn").textContent=CLOUD.user?(CLOUD.state==="error"?"☁️⚠️":CLOUD.state==="syncing"?"☁️…":"☁️✓"):"☁️"; if(mode==="cloud") renderPanel(); }
+async function cloudInit(){
+  if(!FIREBASE_CONFIG) return;
+  try{
+    const B=`https://www.gstatic.com/firebasejs/${FB_V}/`;
+    const [app,auth,fs]=await Promise.all([import(B+"firebase-app.js"),import(B+"firebase-auth.js"),import(B+"firebase-firestore.js")]);
+    const a=app.initializeApp(FIREBASE_CONFIG), au=auth.getAuth(a);
+    CLOUD.fb={auth,fs,au,db:fs.getFirestore(a)};
+    auth.onAuthStateChanged(au,u=>{CLOUD.user=u; CLOUD.state=u?"ok":"off"; cloudUI(); if(u) scheduleSync(300);});
+  }catch(e){CLOUD.err="โหลดระบบ Cloud ไม่สำเร็จ (ต้องต่อเน็ต)"; cloudUI();}
+}
+function cloudSignIn(){
+  if(!CLOUD.fb){toast(CLOUD.err||"ระบบ Cloud ยังโหลดไม่เสร็จ ลองอีกครั้ง");return;}
+  const {auth,au}=CLOUD.fb;
+  auth.signInWithPopup(au,new auth.GoogleAuthProvider()).catch(e=>toast(e&&e.code==="auth/popup-blocked"?"เบราว์เซอร์บล็อกหน้าต่างล็อกอิน อนุญาตป๊อปอัปแล้วลองใหม่":"ล็อกอินไม่สำเร็จ"));
+}
+async function cloudSignOut(){ if(CLOUD.fb){await CLOUD.fb.auth.signOut(CLOUD.fb.au); CLOUD.list=null; toast("ออกจากระบบแล้ว ข้อมูลในเครื่องยังอยู่");} }
+function scheduleSync(ms){ if(!CLOUD.user) return; clearTimeout(syncTimer); syncTimer=setTimeout(syncNow,ms===undefined?2500:ms); }
+async function photoForCloud(blob){
+  let b=blob;
+  for(const [max,q] of [[1600,.8],[1280,.72],[1024,.65],[800,.6]]){
+    if(b.size*1.37<900000) break;
+    const url=URL.createObjectURL(blob); try{const img=new Image(); img.src=url; await img.decode();
+      const k=Math.min(1,max/Math.max(img.naturalWidth,img.naturalHeight)), c=document.createElement("canvas");
+      c.width=Math.round(img.naturalWidth*k); c.height=Math.round(img.naturalHeight*k); c.getContext("2d").drawImage(img,0,0,c.width,c.height);
+      b=await new Promise(r=>c.toBlob(r,"image/jpeg",q));}finally{URL.revokeObjectURL(url);}
+  }
+  return await new Promise((res,rej)=>{const fr=new FileReader(); fr.onload=()=>res(fr.result); fr.onerror=rej; fr.readAsDataURL(b);});
+}
+async function syncNow(){
+  if(!CLOUD.user||!CLOUD.fb) return;
+  if(CLOUD.busy){CLOUD.queued=true;return;}
+  CLOUD.busy=true; CLOUD.err="";
+  const {fs,db}=CLOUD.fb, uidv=CLOUD.user.uid;
+  try{
+    if(!project.cloudId){project.cloudId="p-"+Date.now().toString(36)+uid().slice(0,4); localSave();}
+    const pid=project.cloudId, M=syncMeta(pid);
+    const docs=project.features.map(f=>{const d={kind:f.kind,name:f.name,color:f.color,category:f.category||null,icon:f.icon||null,acc:f.acc||null,photos:f.photos||[],coords:f.coords.map(c=>({lat:c[0],lng:c[1]})),created:f.created||null}; return [f.id,d,fnv(JSON.stringify(d))];});
+    const used=project.features.flatMap(f=>(f.photos||[]).map(ph=>[ph,f.id]));
+    const gone=Object.keys(M.f).filter(id=>!project.features.some(f=>f.id===id)), goneP=Object.keys(M.ph).filter(ph=>!used.some(u=>u[0]===ph));
+    CLOUD.pending=docs.filter(d=>M.f[d[0]]!==d[2]).length+used.filter(u=>!M.ph[u[0]]).length+gone.length+goneP.length;
+    CLOUD.state=CLOUD.pending?"syncing":"ok"; cloudUI();
+    const pmeta={name:project.name,owner:uidv,origin:project.origin||null,types:project.types||[],count:project.features.length};
+    const ph=fnv(JSON.stringify(pmeta));
+    if(M.p!==ph){await fs.setDoc(fs.doc(db,"projects",pid),{...pmeta,updated:fs.serverTimestamp()},{merge:true}); M.p=ph; saveSyncMeta(pid,M);}
+    const step=()=>{CLOUD.pending=Math.max(0,CLOUD.pending-1); saveSyncMeta(pid,M); cloudUI();};
+    for(const [id,d,h] of docs) if(M.f[id]!==h){await fs.setDoc(fs.doc(db,"projects",pid,"features",id),{...d,updated:fs.serverTimestamp()}); M.f[id]=h; step();}
+    for(const id of gone){await fs.deleteDoc(fs.doc(db,"projects",pid,"features",id)); delete M.f[id]; step();}
+    for(const [phid,fid] of used) if(!M.ph[phid]){
+      const blob=await PDB.get(phid).catch(()=>null); if(!blob){M.ph[phid]=1; step(); continue;}
+      await fs.setDoc(fs.doc(db,"projects",pid,"photos",phid),{feature:fid,data:await photoForCloud(blob),created:fs.serverTimestamp()}); M.ph[phid]=1; step();
+    }
+    for(const phid of goneP){await fs.deleteDoc(fs.doc(db,"projects",pid,"photos",phid)); delete M.ph[phid]; step();}
+    CLOUD.state="ok"; CLOUD.last=Date.now(); CLOUD.pending=0;
+  }catch(e){
+    CLOUD.state="error"; CLOUD.err=e&&e.code==="permission-denied"?"บัญชีนี้ไม่มีสิทธิ์เขียน (เช็กอีเมลใน Security Rules)":"อัปไม่สำเร็จ อาจไม่มีเน็ต จะลองใหม่อัตโนมัติ";
+    clearTimeout(syncTimer); syncTimer=setTimeout(syncNow,30000);
+  }finally{
+    CLOUD.busy=false; cloudUI();
+    if(CLOUD.queued){CLOUD.queued=false; scheduleSync(500);}
+  }
+}
+window.addEventListener("online",()=>scheduleSync(1000));
+async function cloudList(){
+  const {fs,db}=CLOUD.fb;
+  try{const snap=await fs.getDocs(fs.query(fs.collection(db,"projects"),fs.where("owner","==",CLOUD.user.uid)));
+    CLOUD.list=snap.docs.map(d=>({id:d.id,...d.data()})).sort((a,b)=>((b.updated&&b.updated.seconds)||0)-((a.updated&&a.updated.seconds)||0));
+  }catch(e){toast("โหลดรายการงานไม่สำเร็จ");}
+}
+async function cloudOpen(pid){
+  const {fs,db}=CLOUD.fb;
+  try{
+    toast("กำลังโหลดงานจาก Cloud…");
+    const [pd,fsn,psn]=await Promise.all([fs.getDoc(fs.doc(db,"projects",pid)),fs.getDocs(fs.collection(db,"projects",pid,"features")),fs.getDocs(fs.collection(db,"projects",pid,"photos"))]);
+    if(!pd.exists()){toast("ไม่พบงานนี้");return;}
+    const P=pd.data(), M={p:"",f:{},ph:{}};
+    for(const d of psn.docs){const blob=await (await fetch(d.data().data)).blob(); await PDB.put(d.id,blob); M.ph[d.id]=1;}
+    const features=fsn.docs.map(d=>{const x=d.data(); const f={id:d.id,kind:x.kind,name:x.name,color:x.color,coords:(x.coords||[]).map(c=>[c.lat,c.lng]),created:x.created||Date.now()};
+      if(x.category)f.category=x.category; if(x.icon)f.icon=x.icon; if(x.acc)f.acc=x.acc; if(x.photos&&x.photos.length)f.photos=x.photos; return f;}).sort((a,b)=>(a.created||0)-(b.created||0));
+    undoBuf={msg:"เปิดงานจาก Cloud แล้ว งานเดิมในเครื่องกดเอากลับได้",kind:"all",project:JSON.parse(JSON.stringify(project))};
+    project={name:P.name||"งานจาก Cloud",origin:P.origin||null,types:P.types||[],features,cloudId:pid};
+    saveSyncMeta(pid,M); $("pname").value=project.name; selected=null; mode="idle"; localSave(); persist(); render(); renderPanel(); fit();
+    toast(`โหลด ${features.length} รายการ รูป ${psn.size} รูปแล้ว`);
+  }catch(e){toast("โหลดงานไม่สำเร็จ");}
+}
+function cloudPanel(){
+  let h=`<h3>☁️ เก็บข้อมูลขึ้น Cloud</h3>`;
+  if(!FIREBASE_CONFIG) return h+`<p class="hint" style="margin-top:0">ยังไม่ได้ตั้งค่า Firebase ในหน้านี้</p><div class="row" style="margin-top:10px"><button class="btn ghost" data-act="back">กลับ</button></div>`;
+  if(!CLOUD.fb) return h+`<p class="hint" style="margin-top:0">${CLOUD.err||"กำลังโหลดระบบ Cloud…"}</p><div class="row" style="margin-top:10px"><button class="btn ghost" data-act="back">กลับ</button></div>`;
+  if(!CLOUD.user) return h+`<p class="hint" style="margin-top:0">ล็อกอินด้วยบัญชี Google ที่ได้รับสิทธิ์ แล้วโซน ทางเดิน หมุด และรูปจะอัปขึ้น Firebase อัตโนมัติทุกครั้งที่แก้ไข ข้อมูลในเครื่องยังอยู่เหมือนเดิม</p>
+    <div class="row" style="margin-top:10px"><button class="btn primary" data-act="signin">ล็อกอินด้วย Google</button><button class="btn ghost" data-act="back">กลับ</button></div>`;
+  const st={syncing:`กำลังอัป ${CLOUD.pending} รายการ…`,ok:`อัปครบแล้ว${CLOUD.last?` (${new Date(CLOUD.last).toLocaleTimeString("th-TH",{hour:"2-digit",minute:"2-digit"})})`:""}`,error:CLOUD.err}[CLOUD.state]||"";
+  h+=`<p class="hint" style="margin-top:0">ล็อกอินเป็น <b>${esc(CLOUD.user.email||CLOUD.user.displayName||"บัญชี Google")}</b><br>สถานะ: ${esc(st)}${project.cloudId?`<br>รหัสงานบน Cloud: ${esc(project.cloudId)}`:""}</p>
+    <div class="row" style="margin-top:10px"><button class="btn primary" data-act="syncNow" ${CLOUD.busy?"disabled":""}>อัปตอนนี้</button><button class="btn" data-act="cloudList">เปิดงานจาก Cloud</button></div>`;
+  if(CLOUD.list) h+=CLOUD.list.length?`<div class="list">${CLOUD.list.map(p=>`<button class="item" data-act="cloudOpen" data-pid="${esc(p.id)}"><span class="nm">${esc(p.name||p.id)}</span><span class="meta">${p.id===project.cloudId?"งานนี้ · ":""}${p.count||0} รายการ</span></button>`).join("")}</div>`:`<p class="hint">ยังไม่มีงานบน Cloud</p>`;
+  h+=`<div class="row" style="margin-top:12px"><button class="btn ghost" data-act="signout">ออกจากระบบ</button><button class="btn ghost" data-act="back">กลับ</button></div>`;
+  return h;
 }
 
 /* ===================== ส่งออก ===================== */
@@ -882,6 +1019,7 @@ let tt; function toast(t){const el=$("toast"); el.textContent=t; el.classList.ad
 
 $("pname").value=project.name;
 sizeVB(); render(); renderPanel();
+cloudInit();
 initStore().then(()=>{$("pname").value=project.name; renderPanel(); fit();
   // ล้างรูปที่ไม่มีหมุดไหนใช้แล้ว (เฉพาะตอนมีข้อมูลอยู่ เพื่อไม่ลบรูปถ้าโหลดข้อมูลไม่ขึ้น)
   if(project.features.length) PDB.keys().then(ks=>{const used=new Set(project.features.flatMap(f=>f.photos||[])); ks.forEach(k=>{if(!used.has(k)) PDB.del(k);});}).catch(()=>{});
