@@ -615,6 +615,7 @@ function renderPanel(){
         <button class="btn ghost" data-act="back">กลับ</button>
       </div>
       <div class="row" style="margin-top:10px"><button class="btn" data-act="importPick">นำเข้า GeoJSON หรือ .zip (เพิ่มต่อจากของเดิม)</button><button class="btn" data-act="pastePick">วาง GeoJSON ที่คัดลอกมา</button></div>
+      ${presets.length?`<label class="f">ข้อมูลที่เตรียมไว้บนเว็บ</label><div class="row">${presets.map(p=>`<button class="btn" data-act="presetImport" data-file="${esc(p.file)}">⬇︎ ${esc(p.label)}</button>`).join("")}</div>`:""}
       ${pasteOpen?`<label class="f" for="pasteBox">กดค้างในช่องแล้วเลือก “วาง”</label><textarea class="t" id="pasteBox" rows="5" style="font:12px/1.4 ui-monospace,monospace" placeholder='{"type":"FeatureCollection", ...}'></textarea>
       <div class="row" style="margin-top:8px"><button class="btn primary" data-act="pasteGo">นำเข้าข้อความนี้</button></div>`:""}
       <div class="row" style="margin-top:14px"><button class="btn ghost warn" data-act="clearAll">ล้างทั้งหมดและเริ่มงานใหม่</button></div><p class="hint">ประเภทโซนที่สร้างเองจะยังอยู่ ส่งออกไฟล์เก็บไว้ก่อนล้าง</p>`;
@@ -660,6 +661,12 @@ panel.addEventListener("click",async e=>{
     persist(); toast(`สร้างประเภท “${name}” แล้ว ใช้กับโซนอื่นได้ด้วย`);
   }
   else if(a==="importPick"){$("importFile").click(); return;}
+  else if(a==="presetImport"){
+    const f=b.dataset.file; if(!/^[\w.\-]+\.(geo)?json$/.test(f)) return;
+    if(b.dataset.confirm!=="1"){b.dataset.confirm="1"; b.textContent="แตะอีกครั้งเพื่อนำเข้า (เพิ่มต่อจากของเดิม)"; return;}
+    try{const r=await fetch("/data/"+f); if(!r.ok) throw 0; await importFromFile(new File([await r.blob()],f,{type:"application/geo+json"}));}catch(err){toast("โหลดไฟล์ไม่สำเร็จ ต้องต่อเน็ต");}
+    return;
+  }
   else if(a==="pastePick"){pasteOpen=!pasteOpen; renderPanel(); const pb=$("pasteBox"); if(pb) pb.focus(); return;}
   else if(a==="pasteGo"){const t=($("pasteBox").value||"").trim(); if(!t){toast("ยังไม่ได้วางข้อความ");return;} pasteOpen=false; await importFromFile(new File([t],"paste.geojson",{type:"application/geo+json"})); return;}
   else if(a==="phAdd"){photoTarget=b.dataset.id; $("photoFile").click(); return;}
@@ -1069,7 +1076,8 @@ async function importFromFile(file){
     mode="idle"; persist(); render(); renderPanel(); fit(); toast(`นำเข้า ${n} รายการแล้ว${np?` พร้อมรูป ${np} รูป`:""}`);
   }catch(err){toast("อ่านไฟล์ไม่ได้ ต้องเป็นไฟล์ GeoJSON หรือ .zip ที่ส่งออกจากแอปนี้");}
 }
-let pasteOpen=false;
+let pasteOpen=false, presets=[];
+fetch("/data/index.json").then(r=>r.ok?r.json():[]).then(j=>{presets=(Array.isArray(j)?j:[]).filter(x=>x&&typeof x.file==="string"&&typeof x.label==="string"); if(mode==="export") renderPanel();}).catch(()=>{});
 
 /* ===================== อื่น ๆ ===================== */
 let tt; function toast(t){const el=$("toast"); el.textContent=t; el.classList.add("show"); clearTimeout(tt); tt=setTimeout(()=>el.classList.remove("show"),3200);}
