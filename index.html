@@ -54,11 +54,14 @@ svg#cv{width:100%;height:100%;display:block;user-select:none;-webkit-user-select
 .maptools{position:absolute;right:12px;bottom:12px;display:flex;flex-direction:column;gap:8px}
 .mt{width:44px;height:44px;border-radius:50%;border:none;background:var(--surface);color:var(--ink);box-shadow:var(--shadow);font-size:18px;cursor:pointer;display:grid;place-items:center}
 .mt.on{background:var(--accent);color:var(--accent-ink)}
+.maptop{position:absolute;right:12px;top:54px}
+@media (max-height:760px){.mt{width:38px;height:38px;font-size:16px}.maptools{gap:6px}.maptop{top:52px}}
 .app.big header{display:none}
 .app.big .stage{position:fixed;inset:0;margin:0;border-radius:0;z-index:15;height:auto;width:auto}
 .app.big .panel{position:fixed;left:8px;right:8px;bottom:calc(8px + env(safe-area-inset-bottom,0px));max-height:34vh;z-index:20;margin:0;width:auto;height:auto}
 .app.big[data-mode="idle"] .panel,.app.big[data-mode="projects"] .panel,.app.big[data-mode="cloud"] .panel,.app.big[data-mode="export"] .panel{display:none}
-.app.big .maptools{top:calc(60px + env(safe-area-inset-top,0px));bottom:auto}
+.app.big .maptop{top:calc(56px + env(safe-area-inset-top,0px))}
+.app.big .maptools{top:calc(108px + env(safe-area-inset-top,0px));bottom:auto}
 .app.big .basesel{top:calc(12px + env(safe-area-inset-top,0px))}
 .prow{display:flex;gap:6px;align-items:center}.prow .item{flex:1;min-width:0}.prow .btn{flex:none;padding:10px 12px}
 @media (min-width:900px){.app.big .panel{width:380px;left:auto}}
@@ -154,8 +157,8 @@ input.t{width:100%;border:1.5px solid var(--line);background:var(--sunk);color:v
     <div class="empty" id="empty"><div><strong>ยังไม่มีโซน</strong>กด “เดินหรือขับรอบโซน” แล้วเดินรอบขอบเขตจริง ระบบจะวาดโซนจาก GPS ให้</div></div>
     <div class="overlay north" aria-hidden="true">N</div>
     <div class="overlay scale"><div class="bar" id="scaleBar"></div><div id="scaleTxt"></div></div>
+    <div class="maptop"><button class="mt" id="bigBtn" aria-label="แผนที่เต็มจอ" aria-pressed="false">⛶</button></div>
     <div class="maptools">
-      <button class="mt" id="bigBtn" aria-label="แผนที่เต็มจอ" aria-pressed="false">⛶</button>
       <button class="mt" id="zinBtn" aria-label="ซูมเข้า">＋</button>
       <button class="mt" id="zoutBtn" aria-label="ซูมออก">－</button>
       <button class="mt" id="meBtn" aria-label="แสดงตำแหน่งของฉัน">◎</button>
