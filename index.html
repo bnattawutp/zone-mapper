@@ -505,7 +505,7 @@ function renderPanel(){
   let h="";
   if(mode==="idle"){
     if(/github\.io$/.test(location.hostname)) h+=`<div class="resume"><b>แอปย้ายไปที่ eventmap-babbd.web.app แล้ว</b><br>ข้อมูลในลิงก์นี้ไม่ย้ายตามไปเอง: กด “ส่งออก → บันทึก .zip พร้อมรูป” แล้วเปิดลิงก์ใหม่ กด “ส่งออก → นำเข้า” เลือกไฟล์นั้น
-      <div class="row" style="margin-top:8px"><a class="btn rec" style="text-align:center;text-decoration:none" href="https://eventmap-babbd.web.app/">เปิดลิงก์ใหม่</a></div></div>`;
+      <div class="row" style="margin-top:8px"><button class="btn rec" data-act="migrate" ${project.features.length?"":"disabled"}>ย้ายข้อมูลไปลิงก์ใหม่ (${project.features.length} รายการ)</button><a class="btn ghost" style="text-align:center;text-decoration:none;color:inherit" href="https://eventmap-babbd.web.app/">เปิดลิงก์ใหม่</a></div></div>`;
     if(undoBuf) h+=`<div class="undo"><span>${esc(undoBuf.msg)}</span><button class="btn" data-act="restore">↶ เอากลับ</button></div>`;
     if(pendingRec) h+=`<div class="resume"><b>มีเส้นที่บันทึกค้างไว้ ${pendingRec.points.length} จุด (${fmtM(pendingRec.dist||0)})</b>
       <div class="row" style="margin-top:8px"><button class="btn rec" data-act="resumeRec">▶︎ บันทึกต่อ</button><button class="btn ghost warn" data-act="discardRec">ทิ้ง</button></div></div>`;
@@ -664,6 +664,7 @@ panel.addEventListener("click",async e=>{
     const f=project.features.find(x=>(x.photos||[]).includes(b.dataset.ph)); if(f){f.photos=f.photos.filter(x=>x!==b.dataset.ph); if(!f.photos.length) delete f.photos; persist(); toast("ลบรูปแล้ว");}
   }
   else if(a==="zip"){await downloadZip(); return;}
+  else if(a==="migrate"){migrateOut(); return;}
   else if(a==="tr"){rec.transport=b.dataset.t;}
   else if(a==="recPin"){
     if(!me){toast("ยังไม่มีสัญญาณ GPS รอสักครู่");return;}
@@ -939,6 +940,47 @@ function cloudPanel(){
   if(CLOUD.list) h+=CLOUD.list.length?`<div class="list">${CLOUD.list.map(p=>`<button class="item" data-act="cloudOpen" data-pid="${esc(p.id)}"><span class="nm">${esc(p.name||p.id)}</span><span class="meta">${p.id===project.cloudId?"งานนี้ · ":""}${p.count||0} รายการ</span></button>`).join("")}</div>`:`<p class="hint">ยังไม่มีงานบน Cloud</p>`;
   h+=`<div class="row" style="margin-top:12px"><button class="btn ghost" data-act="signout">ออกจากระบบ</button><button class="btn ghost" data-act="back">กลับ</button></div>`;
   return h;
+}
+
+/* ===================== ย้ายข้อมูลจากลิงก์เดิม (GitHub Pages) ไปลิงก์ใหม่ (Firebase Hosting) =====================
+   เว็บเดิมเปิดเว็บใหม่ในแท็บใหม่ แล้วส่งงานและรูปให้ผ่าน postMessage (รับเฉพาะจากโดเมนที่กำหนด) */
+const NEW_ORIGIN="https://eventmap-babbd.web.app", OLD_ORIGIN="https://bnattawutp.github.io";
+function migrateOut(target){
+  const w=target||window.open(NEW_ORIGIN+"/?migrate=1","_blank");
+  if(!w){toast("เปิดแท็บใหม่ไม่ได้ อนุญาตป๊อปอัปแล้วลองใหม่ หรือใช้ส่งออก .zip แทน");return;}
+  toast("กำลังเปิดลิงก์ใหม่และส่งข้อมูล…");
+  const onMsg=async e=>{
+    if(e.origin!==NEW_ORIGIN||e.source!==w) return;
+    if(e.data==="zm-ready"){
+      const photos=[]; for(const id of project.features.flatMap(f=>f.photos||[])){const b=await PDB.get(id).catch(()=>null); if(b) photos.push({id,blob:b});}
+      w.postMessage({type:"zm-migrate",project:JSON.parse(JSON.stringify(project)),photos},NEW_ORIGIN);
+    }else if(e.data&&e.data.type==="zm-done"){
+      window.removeEventListener("message",onMsg); toast(`ย้ายแล้ว ${e.data.n} รายการ รูป ${e.data.np} รูป ใช้ลิงก์ใหม่ต่อได้เลย`);
+    }
+  };
+  window.addEventListener("message",onMsg);
+}
+const MIG_PEER=window.opener||(window.parent!==window?window.parent:null);
+if(location.origin===NEW_ORIGIN&&MIG_PEER&&/[?&]migrate=1/.test(location.search)){
+  window.addEventListener("message",async e=>{
+    if(e.origin!==OLD_ORIGIN||!e.data||e.data.type!=="zm-migrate") return;
+    try{
+      const src=e.data.project||{}, feats=Array.isArray(src.features)?src.features:[]; let np=0;
+      for(const ph of (e.data.photos||[])) if(ph&&typeof ph.id==="string"&&ph.blob instanceof Blob){await PDB.put(ph.id,ph.blob); np++;}
+      const ok=f=>f&&typeof f.id==="string"&&["zone","path","pin"].includes(f.kind)&&Array.isArray(f.coords)&&f.coords.every(c=>Array.isArray(c)&&isFinite(c[0])&&isFinite(c[1]));
+      const clean=feats.filter(ok);
+      if(!project.features.length){
+        project={name:String(src.name||"งานใหม่").slice(0,80),origin:src.origin||null,types:Array.isArray(src.types)?src.types:[],features:clean};
+      }else{
+        const have=new Set(project.features.map(f=>f.id)); clean.forEach(f=>{if(!have.has(f.id)) project.features.push(f);});
+        (src.types||[]).forEach(t=>{project.types=project.types||[]; if(t&&t.id&&!project.types.some(x=>x.id===t.id)) project.types.push(t);});
+      }
+      $("pname").value=project.name; mode="idle"; localSave(); persist(); render(); renderPanel(); fit();
+      toast(`รับข้อมูลจากลิงก์เดิมแล้ว ${clean.length} รายการ รูป ${np} รูป`);
+      e.source.postMessage({type:"zm-done",n:clean.length,np},OLD_ORIGIN);
+    }catch(err){toast("ย้ายข้อมูลไม่สำเร็จ ลองใช้ส่งออก .zip แทน");}
+  });
+  MIG_PEER.postMessage("zm-ready",OLD_ORIGIN);
 }
 
 /* ===================== ส่งออก ===================== */
