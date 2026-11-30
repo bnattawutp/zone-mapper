@@ -504,7 +504,7 @@ function nextName(kind){const n=project.features.filter(f=>f.kind===kind).length
 function renderPanel(){
   let h="";
   if(mode==="idle"){
-    if(/github\.io$/.test(location.hostname)) h+=`<div class="resume"><b>แอปย้ายไปที่ eventmap-babbd.web.app แล้ว</b><br>ข้อมูลในลิงก์นี้ไม่ย้ายตามไปเอง: กด “ส่งออก → บันทึก .zip พร้อมรูป” แล้วเปิดลิงก์ใหม่ กด “ส่งออก → นำเข้า” เลือกไฟล์นั้น
+    if(/github\.io$/.test(location.hostname)) h+=`<div class="resume"><b>แอปย้ายไปที่ eventmap-babbd.web.app แล้ว</b><br>${(window.navigator.standalone||matchMedia("(display-mode: standalone)").matches)?"เปิดจากไอคอนหน้าโฮมอยู่: กด “ส่งออก → คัดลอก GeoJSON” แล้วเปิดลิงก์ใหม่ใน Safari กด “ส่งออก → วาง GeoJSON ที่คัดลอกมา” (ถ้ามีรูป ใช้ “บันทึก .zip พร้อมรูป” แล้วนำเข้าไฟล์แทน)":"กดปุ่มด้านล่างเพื่อย้ายข้อมูลไปลิงก์ใหม่ หรือใช้ “ส่งออก → บันทึก .zip พร้อมรูป” แล้วนำเข้าที่ลิงก์ใหม่"}
       <div class="row" style="margin-top:8px"><button class="btn rec" data-act="migrate" ${project.features.length?"":"disabled"}>ย้ายข้อมูลไปลิงก์ใหม่ (${project.features.length} รายการ)</button><a class="btn ghost" style="text-align:center;text-decoration:none;color:inherit" href="https://eventmap-babbd.web.app/">เปิดลิงก์ใหม่</a></div></div>`;
     if(undoBuf) h+=`<div class="undo"><span>${esc(undoBuf.msg)}</span><button class="btn" data-act="restore">↶ เอากลับ</button></div>`;
     if(pendingRec) h+=`<div class="resume"><b>มีเส้นที่บันทึกค้างไว้ ${pendingRec.points.length} จุด (${fmtM(pendingRec.dist||0)})</b>
@@ -614,7 +614,9 @@ function renderPanel(){
         <button class="btn" data-act="copy">คัดลอก GeoJSON</button>
         <button class="btn ghost" data-act="back">กลับ</button>
       </div>
-      <div class="row" style="margin-top:10px"><button class="btn" data-act="importPick">นำเข้า GeoJSON หรือ .zip (เพิ่มต่อจากของเดิม)</button></div>
+      <div class="row" style="margin-top:10px"><button class="btn" data-act="importPick">นำเข้า GeoJSON หรือ .zip (เพิ่มต่อจากของเดิม)</button><button class="btn" data-act="pastePick">วาง GeoJSON ที่คัดลอกมา</button></div>
+      ${pasteOpen?`<label class="f" for="pasteBox">กดค้างในช่องแล้วเลือก “วาง”</label><textarea class="t" id="pasteBox" rows="5" style="font:12px/1.4 ui-monospace,monospace" placeholder='{"type":"FeatureCollection", ...}'></textarea>
+      <div class="row" style="margin-top:8px"><button class="btn primary" data-act="pasteGo">นำเข้าข้อความนี้</button></div>`:""}
       <div class="row" style="margin-top:14px"><button class="btn ghost warn" data-act="clearAll">ล้างทั้งหมดและเริ่มงานใหม่</button></div><p class="hint">ประเภทโซนที่สร้างเองจะยังอยู่ ส่งออกไฟล์เก็บไว้ก่อนล้าง</p>`;
   }
   panel.innerHTML=h;
@@ -658,6 +660,8 @@ panel.addEventListener("click",async e=>{
     persist(); toast(`สร้างประเภท “${name}” แล้ว ใช้กับโซนอื่นได้ด้วย`);
   }
   else if(a==="importPick"){$("importFile").click(); return;}
+  else if(a==="pastePick"){pasteOpen=!pasteOpen; renderPanel(); const pb=$("pasteBox"); if(pb) pb.focus(); return;}
+  else if(a==="pasteGo"){const t=($("pasteBox").value||"").trim(); if(!t){toast("ยังไม่ได้วางข้อความ");return;} pasteOpen=false; await importFromFile(new File([t],"paste.geojson",{type:"application/geo+json"})); return;}
   else if(a==="phAdd"){photoTarget=b.dataset.id; $("photoFile").click(); return;}
   else if(a==="phDel"){
     if(b.dataset.confirm!=="1"){b.dataset.confirm="1"; b.textContent="ลบ?"; return;}
@@ -1028,8 +1032,8 @@ async function download(){
 }
 
 /* ===================== นำเข้า ===================== */
-$("importFile").addEventListener("change",async e=>{
-  const file=e.target.files[0]; e.target.value=""; if(!file) return;
+$("importFile").addEventListener("change",e=>{const file=e.target.files[0]; e.target.value=""; if(file) importFromFile(file);});
+async function importFromFile(file){
   try{
     let gj; const photoMap={}; let np=0;
     if(/\.zip$/i.test(file.name)||/zip/.test(file.type)){
@@ -1064,7 +1068,8 @@ $("importFile").addEventListener("change",async e=>{
     if(gj.name&&project.name==="งานใหม่"){project.name=String(gj.name).slice(0,80);$("pname").value=project.name;}
     mode="idle"; persist(); render(); renderPanel(); fit(); toast(`นำเข้า ${n} รายการแล้ว${np?` พร้อมรูป ${np} รูป`:""}`);
   }catch(err){toast("อ่านไฟล์ไม่ได้ ต้องเป็นไฟล์ GeoJSON หรือ .zip ที่ส่งออกจากแอปนี้");}
-});
+}
+let pasteOpen=false;
 
 /* ===================== อื่น ๆ ===================== */
 let tt; function toast(t){const el=$("toast"); el.textContent=t; el.classList.add("show"); clearTimeout(tt); tt=setTimeout(()=>el.classList.remove("show"),3200);}
