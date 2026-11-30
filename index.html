@@ -55,6 +55,7 @@ svg#cv{width:100%;height:100%;display:block;user-select:none;-webkit-user-select
 .mt{width:44px;height:44px;border-radius:50%;border:none;background:var(--surface);color:var(--ink);box-shadow:var(--shadow);font-size:18px;cursor:pointer;display:grid;place-items:center}
 .mt.on{background:var(--accent);color:var(--accent-ink)}
 .app.big .panel{max-height:24vh}
+.prow{display:flex;gap:6px;align-items:center}.prow .item{flex:1;min-width:0}.prow .btn{flex:none;padding:10px 12px}
 @media (min-width:900px){.app.big .panel{width:300px}}
 .empty{position:absolute;inset:0;display:grid;place-items:center;text-align:center;padding:30px;color:var(--muted);pointer-events:none;line-height:1.6}
 .empty strong{display:block;color:var(--ink);font-size:1.05rem;margin-bottom:4px}
@@ -136,6 +137,7 @@ input.t{width:100%;border:1.5px solid var(--line);background:var(--sunk);color:v
       <input id="pname" aria-label="ชื่องาน" value="งานใหม่">
       <div class="status" id="status">กำลังโหลด…</div>
     </div>
+    <button class="iconbtn" id="projBtn" aria-label="งานทั้งหมด">📁</button>
     <button class="iconbtn" id="cloudBtn" aria-label="Cloud">☁️</button>
     <button class="iconbtn" id="exportBtn">ส่งออก</button>
   </header>
@@ -183,7 +185,13 @@ const uid=()=>Math.random().toString(36).slice(2,10);
 const $=id=>document.getElementById(id);
 function setStatus(t){$("status").textContent=t;}
 
-function localSave(){try{localStorage.setItem("zone-mapper-v1",JSON.stringify(project));return true;}catch(e){return false;}}
+const LIB_KEY="zone-mapper-lib";
+function libLoad(){try{return JSON.parse(localStorage.getItem(LIB_KEY))||{};}catch(e){return {};}}
+function libSave(lib){try{localStorage.setItem(LIB_KEY,JSON.stringify(lib));}catch(e){}}
+function localSave(){try{
+  if(!project.lid) project.lid="L"+Date.now().toString(36)+Math.random().toString(36).slice(2,5);
+  project.updated=Date.now(); const lib=libLoad(); lib[project.lid]=project; libSave(lib);
+  localStorage.setItem("zone-mapper-v1",JSON.stringify(project));return true;}catch(e){return false;}}
 function localLoad(){try{const s=localStorage.getItem("zone-mapper-v1"); return s?JSON.parse(s):null;}catch(e){return null;}}
 
 let saveTimer=null;
@@ -451,6 +459,13 @@ function render(){
     if(live.length>2) s+=`<line x1="${proj(live.at(-1)[0],live.at(-1)[1]).x}" y1="${proj(live.at(-1)[0],live.at(-1)[1]).y}" x2="${proj(live[0][0],live[0][1]).x}" y2="${proj(live[0][0],live[0][1]).y}" stroke="${col}" stroke-width="${2*u}" stroke-dasharray="${6*u} ${6*u}"/>`;
     live.forEach((c,i)=>{if(draft||i===0){const q=proj(c[0],c[1]);s+=`<circle cx="${q.x}" cy="${q.y}" r="${(i===0?7:5)*u}" fill="${col}" stroke="var(--paper)" stroke-width="${2*u}"/>`;}});
   }
+  // ขอบเขตแผนที่
+  if(project.bounds){
+    const B=project.bounds, a=proj(B.n,B.w), c=proj(B.s,B.e), big=1e5;
+    s+=`<path d="M${vb.x-big} ${vb.y-big}h${vb.w+2*big}v${vb.h+2*big}h${-(vb.w+2*big)}Z M${a.x} ${a.y}H${c.x}V${c.y}H${a.x}Z" fill="rgba(20,30,25,${mode==="bounds"?.28:.14})" fill-rule="evenodd" style="pointer-events:none"/>
+      <rect x="${a.x}" y="${a.y}" width="${c.x-a.x}" height="${c.y-a.y}" fill="none" stroke="var(--gold)" stroke-width="${3*u}" stroke-dasharray="${10*u} ${6*u}" style="pointer-events:none"/>`;
+    if(mode==="bounds") [["nw",a.x,a.y],["ne",c.x,a.y],["sw",a.x,c.y],["se",c.x,c.y]].forEach(([k,x,y])=>{s+=`<circle data-bc="${k}" cx="${x}" cy="${y}" r="${13*u}" fill="var(--gold)" stroke="#fff" stroke-width="${3*u}" style="cursor:nwse-resize"/>`;});
+  }
   // ตำแหน่งของฉัน
   if(me&&(showMe||mode==="rec"||mode==="pin"||mode==="draw")){
     const q=proj(me.lat,me.lng);
@@ -467,9 +482,14 @@ const ptr=new Map(); let moved=0,pinch=0,dragV=null;
 svg.addEventListener("pointerdown",e=>{
   const v=e.target.getAttribute&&e.target.getAttribute("data-v");
   if(mode==="edit"&&v!==null){dragV=+v;e.preventDefault();return;}
+  const bc=e.target.getAttribute&&e.target.getAttribute("data-bc");
+  if(mode==="bounds"&&bc){dragB=bc;e.preventDefault();return;}
   ptr.set(e.pointerId,{x:e.clientX,y:e.clientY}); moved=0; if(ptr.size===2)pinch=pd();
 });
 window.addEventListener("pointermove",e=>{
+  if(dragB){const m=c2m(e.clientX,e.clientY), ll=unproj(m.x,m.y), B=project.bounds;
+    if(dragB.includes("n"))B.n=+ll.lat.toFixed(7); if(dragB.includes("s"))B.s=+ll.lat.toFixed(7);
+    if(dragB.includes("w"))B.w=+ll.lng.toFixed(7); if(dragB.includes("e"))B.e=+ll.lng.toFixed(7); render(); return;}
   if(dragV!==null){
     const f=project.features.find(x=>x.id===selected); const m=c2m(e.clientX,e.clientY); const ll=unproj(m.x,m.y);
     f.coords[dragV]=[+ll.lat.toFixed(7),+ll.lng.toFixed(7)]; render(); return;
@@ -480,7 +500,15 @@ window.addEventListener("pointermove",e=>{
   ptr.set(e.pointerId,c);
   if(ptr.size===2){const d=pd(),[a,b]=[...ptr.values()]; if(pinch)zoom((a.x+b.x)/2,(a.y+b.y)/2,pinch/d); pinch=d; moved=99;}
 });
+let dragB=null;
+function normBounds(){const B=project.bounds; if(!B) return; if(B.n<B.s)[B.n,B.s]=[B.s,B.n]; if(B.e<B.w)[B.e,B.w]=[B.w,B.e];}
+function setBoundsFromView(k){
+  if(!project.origin){const o=origin(); project.origin={lat:o.lat,lng:o.lng};}
+  const cx=vb.x+vb.w/2, cy=vb.y+vb.h/2, a=unproj(cx-vb.w*k/2,cy-vb.h*k/2), c=unproj(cx+vb.w*k/2,cy+vb.h*k/2);
+  project.bounds={n:+a.lat.toFixed(7),w:+a.lng.toFixed(7),s:+c.lat.toFixed(7),e:+c.lng.toFixed(7)};
+}
 function up(e){
+  if(dragB){dragB=null;normBounds();persist();renderPanel();return;}
   if(dragV!==null){dragV=null;persist();renderPanel();return;}
   const had=ptr.has(e.pointerId); ptr.delete(e.pointerId); if(ptr.size<2)pinch=0;
   if(had&&moved<6&&e.type==="pointerup") tap(e);
@@ -523,7 +551,8 @@ function renderPanel(){
       <button class="btn primary" data-act="startRec">🚶 เดินหรือขับรอบโซน</button>
       <button class="btn" data-act="startDraw">✏️ วาดเอง</button>
       <button class="btn" data-act="startPin">📍 ปักหมุดตรงนี้</button>
-    </div>`;
+    </div>
+    <div class="row" style="margin-top:8px"><button class="btn ghost" data-act="boundsMode">🗺 ขอบเขตแผนที่${project.bounds?" ✓":""}</button></div>`;
     const sel=project.features.find(f=>f.id===selected);
     if(sel){
       const m=sel.kind==="zone"?`พื้นที่ ${fmtA(area(sel.coords))} รอบรูป ${fmtM(length(sel.coords,true))}`:sel.kind==="path"?`ยาว ${fmtM(length(sel.coords,false))}`:`${sel.coords[0][0].toFixed(6)}, ${sel.coords[0][1].toFixed(6)}`;
@@ -616,6 +645,20 @@ function renderPanel(){
       <div class="row" style="margin-top:10px"><button class="btn primary" data-act="deselectEdit">เสร็จ</button></div>`;
   }
   else if(mode==="cloud"){ h+=cloudPanel(); }
+  else if(mode==="projects"){
+    const lib=Object.values(libLoad()).sort((a,b)=>(b.updated||0)-(a.updated||0));
+    h+=`<h3>📁 งานทั้งหมดในเครื่องนี้</h3>
+      <label class="f" for="projName" style="margin-top:0">ชื่องานที่เปิดอยู่</label><input class="t" id="projName" value="${esc(project.name)}">
+      <div class="row" style="margin-top:10px"><button class="btn primary" data-act="newProject">＋ สร้างงานใหม่</button><button class="btn ghost" data-act="back">กลับ</button></div>
+      <div class="list">${lib.map(p=>`<div class="prow"><button class="item ${p.lid===project.lid?"sel":""}" data-act="openLocal" data-lid="${esc(p.lid)}"><span class="nm">${esc(p.name||"ไม่มีชื่อ")}</span><span class="meta">${p.lid===project.lid?"เปิดอยู่ · ":""}${(p.features||[]).length} รายการ${p.cloudId?" · ☁️":""}</span></button>${p.lid!==project.lid?`<button class="btn ghost warn" data-act="delLocal" data-lid="${esc(p.lid)}">ลบ</button>`:""}</div>`).join("")}</div>
+      <p class="hint">แต่ละงานมีโซน หมุด รูป และขอบเขตแผนที่แยกกัน ลบงานในเครื่องแล้วข้อมูลที่อัปขึ้น Cloud ไว้ยังอยู่ เปิดกลับได้จาก ☁️</p>`;
+  }
+  else if(mode==="bounds"){
+    const B=project.bounds, wM=B?distM({lat:B.s,lng:B.w},{lat:B.s,lng:B.e}):0, hM=B?distM({lat:B.s,lng:B.w},{lat:B.n,lng:B.w}):0;
+    h+=`<h3>🗺 ขอบเขตแผนที่</h3><p class="hint" style="margin-top:0">กำหนดกรอบพื้นที่ที่แผนที่ภาพวาดจะแสดง ลากมุมสีทองเพื่อปรับ หรือเลื่อนและซูมให้เห็นพื้นที่ที่ต้องการแล้วกด “ใช้กรอบหน้าจอนี้”${B?`<br>ขนาดตอนนี้ ${fmtM(wM)} × ${fmtM(hM)}`:""}</p>
+      <div class="row" style="margin-top:10px"><button class="btn" data-act="boundsView">ใช้กรอบหน้าจอนี้</button><button class="btn primary" data-act="back">เสร็จ</button></div>
+      ${B?`<div class="row" style="margin-top:8px"><button class="btn ghost warn" data-act="boundsClear">ล้างขอบเขต</button></div>`:""}`;
+  }
   else if(mode==="export"){
     h+=`<h3>ส่งออกข้อมูล</h3>
       <p class="hint" style="margin-top:0">ไฟล์ GeoJSON ใช้ต่อได้กับแพลตฟอร์มแผนที่ของเรา Google My Maps, QGIS, Mapbox และ geojson.io</p>
@@ -635,6 +678,7 @@ function renderPanel(){
   }
   panel.innerHTML=h;
   const nt=$("ntName"); if(nt) nt.oninput=()=>{newType.name=nt.value;};
+  const pn=$("projName"); if(pn) pn.oninput=()=>{project.name=pn.value.slice(0,80)||"ไม่มีชื่อ"; $("pname").value=project.name; persist(); const r=panel.querySelector(".item.sel .nm"); if(r) r.textContent=project.name;};
   const lp=$("lpName"); if(lp) lp.oninput=()=>{const f=project.features.find(x=>x.id===lastPin); if(f){f.name=lp.value.slice(0,60)||"ไม่มีชื่อ"; render(); persist();}};
   lp&&lp.addEventListener("keydown",e=>{if(e.key==="Enter")lp.blur();});
   fillThumbs();
@@ -675,6 +719,22 @@ panel.addEventListener("click",async e=>{
   }
   else if(a==="importPick"){$("importFile").click(); return;}
   else if(a==="openImport"){mode="export";}
+  else if(a==="newProject"){newProject(); return;}
+  else if(a==="openLocal"){if(b.dataset.lid!==project.lid) openLocal(b.dataset.lid); else {mode="idle";}}
+  else if(a==="delLocal"){
+    const lib=libLoad(), p=lib[b.dataset.lid]; if(!p) return;
+    if(b.dataset.confirm!=="1"){b.dataset.confirm="1"; b.textContent="แตะอีกครั้ง"; return;}
+    delete lib[b.dataset.lid]; libSave(lib); toast(`ลบงาน “${p.name}” ออกจากเครื่องแล้ว${p.cloudId?" (บน Cloud ยังอยู่)":""}`);
+  }
+  else if(a==="boundsMode"){
+    if(!project.bounds) setBoundsFromView(.8);
+    mode="bounds"; selected=null;
+  }
+  else if(a==="boundsView"){setBoundsFromView(.92); persist();}
+  else if(a==="boundsClear"){
+    if(b.dataset.confirm!=="1"){b.dataset.confirm="1"; b.textContent="แตะอีกครั้งเพื่อล้างขอบเขต"; return;}
+    delete project.bounds; persist(); mode="idle";
+  }
   else if(a==="dedupe"){
     const n=dupCount(); if(!n) return;
     if(b.dataset.confirm!=="1"){b.dataset.confirm="1"; b.textContent=`แตะอีกครั้งเพื่อลบ ${n} รายการที่ซ้ำ`; return;}
@@ -773,7 +833,7 @@ panel.addEventListener("click",async e=>{
     if(b.dataset.confirm!=="1"){b.dataset.confirm="1"; b.textContent="แตะอีกครั้งเพื่อยืนยันการลบทั้งหมด"; return;}
     undoBuf={msg:`ล้างทั้งหมดแล้ว (${project.features.length} รายการ)`,kind:"all",project:JSON.parse(JSON.stringify(project))};
     stopDemo(); clearRecDraft(); pendingRec=null;
-    project={name:"งานใหม่",origin:null,features:[],types:project.types||[]}; $("pname").value=project.name; selected=null; newType=null; mode="idle"; persist();
+    project={name:"งานใหม่",origin:null,features:[],types:project.types||[],lid:project.lid}; $("pname").value=project.name; selected=null; newType=null; mode="idle"; persist();
   }
   if(mode!=="draw") $("stage").classList.remove("drawing");
   render(); renderPanel();
@@ -787,6 +847,20 @@ function applyType(f,t){
 function endRec(){stopDemo(); clearRecDraft(); rec=null; mode="idle"; keepAwake(false); if(!showMe)stopGPS();}
 
 $("pname").addEventListener("input",e=>{project.name=e.target.value.slice(0,80); persist();});
+$("projBtn").onclick=()=>{
+  if(mode==="rec"||mode==="draw"){toast("บันทึกหรือยกเลิกโซนที่ทำอยู่ก่อน");return;}
+  mode=mode==="projects"?"idle":"projects"; selected=null; render(); renderPanel();
+};
+function openLocal(lid){
+  localSave(); const p=libLoad()[lid]; if(!p) return;
+  project=p; $("pname").value=project.name; selected=null; undoBuf=null; mode="idle"; localSave(); render(); fit(); renderPanel(); scheduleSync(500);
+}
+function newProject(){
+  localSave(); const n=Object.keys(libLoad()).length+1;
+  project={name:"งานใหม่ "+n,origin:null,features:[],types:(project.types||[]).slice()};
+  selected=null; undoBuf=null; mode="idle"; localSave(); $("pname").value=project.name; render(); fit(); renderPanel();
+  toast("สร้างงานใหม่แล้ว แตะชื่อด้านบนเพื่อแก้ชื่อ"); setTimeout(()=>{$("pname").focus(); $("pname").select();},50);
+}
 $("cloudBtn").onclick=()=>{
   if(mode==="rec"||mode==="draw"){toast("บันทึกหรือยกเลิกโซนที่ทำอยู่ก่อน");return;}
   mode=mode==="cloud"?"idle":"cloud"; selected=null; render(); renderPanel();
@@ -918,7 +992,7 @@ async function syncNow(){
     const gone=Object.keys(M.f).filter(id=>!project.features.some(f=>f.id===id)), goneP=Object.keys(M.ph).filter(ph=>!used.some(u=>u[0]===ph));
     CLOUD.pending=docs.filter(d=>M.f[d[0]]!==d[2]).length+used.filter(u=>!M.ph[u[0]]).length+gone.length+goneP.length;
     CLOUD.state=CLOUD.pending?"syncing":"ok"; cloudUI();
-    const pmeta={name:project.name,owner:uidv,origin:project.origin||null,types:project.types||[],count:project.features.length};
+    const pmeta={name:project.name,owner:uidv,origin:project.origin||null,types:project.types||[],count:project.features.length,bounds:project.bounds||null};
     const ph=fnv(JSON.stringify(pmeta));
     if(M.p!==ph){await fs.setDoc(fs.doc(db,"projects",pid),{...pmeta,updated:fs.serverTimestamp()},{merge:true}); M.p=ph; saveSyncMeta(pid,M);}
     const step=()=>{CLOUD.pending=Math.max(0,CLOUD.pending-1); saveSyncMeta(pid,M); cloudUI();};
@@ -955,8 +1029,9 @@ async function cloudOpen(pid){
     for(const d of psn.docs){const blob=await (await fetch(d.data().data)).blob(); await PDB.put(d.id,blob); M.ph[d.id]=1;}
     const features=fsn.docs.map(d=>{const x=d.data(); const f={id:d.id,kind:x.kind,name:x.name,color:x.color,coords:(x.coords||[]).map(c=>[c.lat,c.lng]),created:x.created||Date.now()};
       if(x.category)f.category=x.category; if(x.icon)f.icon=x.icon; if(x.acc)f.acc=x.acc; if(x.photos&&x.photos.length)f.photos=x.photos; return f;}).sort((a,b)=>(a.created||0)-(b.created||0));
-    undoBuf={msg:"เปิดงานจาก Cloud แล้ว งานเดิมในเครื่องกดเอากลับได้",kind:"all",project:JSON.parse(JSON.stringify(project))};
-    project={name:P.name||"งานจาก Cloud",origin:P.origin||null,types:P.types||[],features,cloudId:pid};
+    localSave(); const existing=Object.values(libLoad()).find(x=>x.cloudId===pid);
+    project={name:P.name||"งานจาก Cloud",origin:P.origin||null,types:P.types||[],features,cloudId:pid,lid:existing?existing.lid:undefined};
+    if(P.bounds&&isFinite(P.bounds.n)) project.bounds=P.bounds; undoBuf=null;
     saveSyncMeta(pid,M); $("pname").value=project.name; selected=null; mode="idle"; localSave(); persist(); render(); renderPanel(); fit();
     toast(`โหลด ${features.length} รายการ รูป ${psn.size} รูปแล้ว`);
   }catch(e){toast("โหลดงานไม่สำเร็จ");}
@@ -968,7 +1043,7 @@ function cloudPanel(){
   if(!CLOUD.user) return h+(CLOUD.err?`<p class="hint warn" style="margin-top:0">${esc(CLOUD.err)}</p>`:"")+`<p class="hint" style="margin-top:0">ล็อกอินด้วยบัญชี Google ที่ได้รับสิทธิ์ แล้วโซน ทางเดิน หมุด และรูปจะอัปขึ้น Firebase อัตโนมัติทุกครั้งที่แก้ไข ข้อมูลในเครื่องยังอยู่เหมือนเดิม</p>
     <div class="row" style="margin-top:10px"><button class="btn primary" data-act="signin">ล็อกอินด้วย Google</button><button class="btn ghost" data-act="back">กลับ</button></div>`;
   const st={syncing:`กำลังอัป ${CLOUD.pending} รายการ…`,ok:`อัปครบแล้ว${CLOUD.last?` (${new Date(CLOUD.last).toLocaleTimeString("th-TH",{hour:"2-digit",minute:"2-digit"})})`:""}`,error:CLOUD.err}[CLOUD.state]||"";
-  h+=`<p class="hint" style="margin-top:0">ล็อกอินเป็น <b>${esc(CLOUD.user.email||CLOUD.user.displayName||"บัญชี Google")}</b><br>สถานะ: ${esc(st)}${project.cloudId?`<br>รหัสงานบน Cloud: ${esc(project.cloudId)}`:""}</p>
+  h+=`<p class="hint" style="margin-top:0">ล็อกอินเป็น <b>${esc(CLOUD.user.email||CLOUD.user.displayName||"บัญชี Google")}</b><br>สถานะ: ${esc(st)}${project.cloudId?`<br>รหัสงานบน Cloud: ${esc(project.cloudId)}<br><a href="/map/?p=${encodeURIComponent(project.cloudId)}" target="_blank" rel="noopener">🗺 เปิดแผนที่ภาพวาดของงานนี้ ↗</a>`:""}</p>
     <div class="row" style="margin-top:10px"><button class="btn primary" data-act="syncNow" ${CLOUD.busy?"disabled":""}>อัปตอนนี้</button><button class="btn" data-act="cloudList">เปิดงานจาก Cloud</button></div>`;
   if(CLOUD.list) h+=CLOUD.list.length?`<div class="list">${CLOUD.list.map(p=>`<button class="item" data-act="cloudOpen" data-pid="${esc(p.id)}"><span class="nm">${esc(p.name||p.id)}</span><span class="meta">${p.id===project.cloudId?"งานนี้ · ":""}${p.count||0} รายการ</span></button>`).join("")}</div>`:`<p class="hint">ยังไม่มีงานบน Cloud</p>`;
   h+=`<div class="row" style="margin-top:12px"><button class="btn ghost" data-act="signout">ออกจากระบบ</button><button class="btn ghost" data-act="back">กลับ</button></div>`;
@@ -1018,7 +1093,7 @@ if(location.origin===NEW_ORIGIN&&MIG_PEER&&/[?&]migrate=1/.test(location.search)
 
 /* ===================== ส่งออก ===================== */
 function geojson(){
-  return JSON.stringify({type:"FeatureCollection",name:project.name,zone_types:zoneTypes().map(t=>({id:t[0],name:t[1],color:t[2],icon:t[3],custom:t[0].startsWith("custom-")})),features:project.features.map(f=>{
+  return JSON.stringify({type:"FeatureCollection",name:project.name,...(project.bounds?{bbox:[project.bounds.w,project.bounds.s,project.bounds.e,project.bounds.n]}:{}),zone_types:zoneTypes().map(t=>({id:t[0],name:t[1],color:t[2],icon:t[3],custom:t[0].startsWith("custom-")})),features:project.features.map(f=>{
     const ll=f.coords.map(c=>[c[1],c[0]]);
     const geometry=f.kind==="zone"?{type:"Polygon",coordinates:[[...ll,ll[0]]]}:f.kind==="path"?{type:"LineString",coordinates:ll}:{type:"Point",coordinates:ll[0]};
     const props={name:f.name,kind:f.kind,color:f.color};
@@ -1094,6 +1169,7 @@ async function importFromFile(file){
       if(!project.types.some(x=>x.id===String(t.id))) project.types.push({id:String(t.id).slice(0,40),name:String(t.name).slice(0,40),icon:String(t.icon||"📍").slice(0,8),color:/^#[0-9a-f]{6}$/i.test(t.color||"")?t.color:"#3d8bfd"});
     });
     if(!project.origin&&project.features.length){const c=project.features[0].coords[0];project.origin={lat:c[0],lng:c[1]};}
+    if(Array.isArray(gj.bbox)&&gj.bbox.length===4&&gj.bbox.every(isFinite)&&!project.bounds) project.bounds={w:+gj.bbox[0],s:+gj.bbox[1],e:+gj.bbox[2],n:+gj.bbox[3]};
     if(!n){toast("ไม่พบโซน ทางเดิน หรือหมุดในไฟล์นี้");return;}
     if(gj.name&&project.name==="งานใหม่"){project.name=String(gj.name).slice(0,80);$("pname").value=project.name;}
     mode="idle"; persist(); render(); renderPanel(); fit(); toast(`นำเข้า ${n} รายการแล้ว${np?` พร้อมรูป ${np} รูป`:""}`);
@@ -1119,7 +1195,7 @@ initStore().then(()=>{$("pname").value=project.name; renderPanel(); fit();
     fetch(imp).then(r=>{if(!r.ok)throw 0;return r.blob();}).then(b=>importFromFile(new File([b],imp.split("/").pop(),{type:"application/geo+json"}))).catch(()=>toast("โหลดไฟล์จากลิงก์ไม่สำเร็จ"));
   }
   // ล้างรูปที่ไม่มีหมุดไหนใช้แล้ว (เฉพาะตอนมีข้อมูลอยู่ เพื่อไม่ลบรูปถ้าโหลดข้อมูลไม่ขึ้น)
-  if(project.features.length) PDB.keys().then(ks=>{const used=new Set(project.features.flatMap(f=>f.photos||[])); ks.forEach(k=>{if(!used.has(k)) PDB.del(k);});}).catch(()=>{});
+  if(project.features.length) PDB.keys().then(ks=>{const used=new Set(Object.values(libLoad()).concat([project]).flatMap(p=>(p.features||[]).flatMap(f=>f.photos||[]))); ks.forEach(k=>{if(!used.has(k)) PDB.del(k);});}).catch(()=>{});
 });
 </script>
 </body>
