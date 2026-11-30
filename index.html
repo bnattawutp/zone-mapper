@@ -54,9 +54,14 @@ svg#cv{width:100%;height:100%;display:block;user-select:none;-webkit-user-select
 .maptools{position:absolute;right:12px;bottom:12px;display:flex;flex-direction:column;gap:8px}
 .mt{width:44px;height:44px;border-radius:50%;border:none;background:var(--surface);color:var(--ink);box-shadow:var(--shadow);font-size:18px;cursor:pointer;display:grid;place-items:center}
 .mt.on{background:var(--accent);color:var(--accent-ink)}
-.app.big .panel{max-height:24vh}
+.app.big header{display:none}
+.app.big .stage{position:fixed;inset:0;margin:0;border-radius:0;z-index:15;height:auto;width:auto}
+.app.big .panel{position:fixed;left:8px;right:8px;bottom:calc(8px + env(safe-area-inset-bottom,0px));max-height:34vh;z-index:20;margin:0;width:auto;height:auto}
+.app.big[data-mode="idle"] .panel,.app.big[data-mode="projects"] .panel,.app.big[data-mode="cloud"] .panel,.app.big[data-mode="export"] .panel{display:none}
+.app.big .maptools{top:calc(60px + env(safe-area-inset-top,0px));bottom:auto}
+.app.big .basesel{top:calc(12px + env(safe-area-inset-top,0px))}
 .prow{display:flex;gap:6px;align-items:center}.prow .item{flex:1;min-width:0}.prow .btn{flex:none;padding:10px 12px}
-@media (min-width:900px){.app.big .panel{width:300px}}
+@media (min-width:900px){.app.big .panel{width:380px;left:auto}}
 .empty{position:absolute;inset:0;display:grid;place-items:center;text-align:center;padding:30px;color:var(--muted);pointer-events:none;line-height:1.6}
 .empty strong{display:block;color:var(--ink);font-size:1.05rem;margin-bottom:4px}
 .panel{background:var(--surface);margin:10px;border-radius:20px;box-shadow:var(--shadow);padding:14px;max-height:46vh;overflow:auto}
@@ -150,7 +155,7 @@ input.t{width:100%;border:1.5px solid var(--line);background:var(--sunk);color:v
     <div class="overlay north" aria-hidden="true">N</div>
     <div class="overlay scale"><div class="bar" id="scaleBar"></div><div id="scaleTxt"></div></div>
     <div class="maptools">
-      <button class="mt" id="bigBtn" aria-label="ขยายแผนที่" aria-pressed="false">⛶</button>
+      <button class="mt" id="bigBtn" aria-label="แผนที่เต็มจอ" aria-pressed="false">⛶</button>
       <button class="mt" id="zinBtn" aria-label="ซูมเข้า">＋</button>
       <button class="mt" id="zoutBtn" aria-label="ซูมออก">－</button>
       <button class="mt" id="meBtn" aria-label="แสดงตำแหน่งของฉัน">◎</button>
@@ -185,12 +190,31 @@ const uid=()=>Math.random().toString(36).slice(2,10);
 const $=id=>document.getElementById(id);
 function setStatus(t){$("status").textContent=t;}
 
+function inPolyT(pt,pg){let c=false;for(let i=0,j=pg.length-1;i<pg.length;j=i++){const a=pg[i],b=pg[j];if((a.y>pt.y)!==(b.y>pt.y)&&pt.x<(b.x-a.x)*(pt.y-a.y)/(b.y-a.y)+a.x)c=!c;}return c;}
+const isBoundary=f=>f&&f.kind==="zone"&&f.role==="boundary";
+const realZones=()=>project.features.filter(f=>f.kind==="zone"&&!isBoundary(f)&&f.coords.length>2);
+function autoZone(pin){
+  const pt=proj(pin.coords[0][0],pin.coords[0][1]); let best=null,ba=Infinity;
+  realZones().forEach(z=>{if(inPolyT(pt,z.coords.map(c=>proj(c[0],c[1])))){const a=area(z.coords); if(a<ba){ba=a;best=z;}}});
+  return best;
+}
+function zoneOf(pin){
+  if(pin.zoneId==="none") return null;
+  if(pin.zoneId){const z=project.features.find(x=>x.id===pin.zoneId&&x.kind==="zone"); if(z) return z;}
+  return autoZone(pin);
+}
+function syncBoundary(){
+  const b=project.features.find(isBoundary);
+  if(b){const la=b.coords.map(c=>c[0]),lo=b.coords.map(c=>c[1]); project.bounds={n:Math.max(...la),s:Math.min(...la),e:Math.max(...lo),w:Math.min(...lo)}; project.boundsFrom="zone";}
+  else if(project.boundsFrom==="zone"){delete project.bounds; delete project.boundsFrom;}
+}
+let pendingRole=null, focusName=false, editV=null, dragMoved=false;
 const LIB_KEY="zone-mapper-lib";
 function libLoad(){try{return JSON.parse(localStorage.getItem(LIB_KEY))||{};}catch(e){return {};}}
 function libSave(lib){try{localStorage.setItem(LIB_KEY,JSON.stringify(lib));}catch(e){}}
 function localSave(){try{
   if(!project.lid) project.lid="L"+Date.now().toString(36)+Math.random().toString(36).slice(2,5);
-  project.updated=Date.now(); const lib=libLoad(); lib[project.lid]=project; libSave(lib);
+  syncBoundary(); project.updated=Date.now(); const lib=libLoad(); lib[project.lid]=project; libSave(lib);
   localStorage.setItem("zone-mapper-v1",JSON.stringify(project));return true;}catch(e){return false;}}
 function localLoad(){try{const s=localStorage.getItem("zone-mapper-v1"); return s?JSON.parse(s):null;}catch(e){return null;}}
 
@@ -419,7 +443,9 @@ function render(){
   const pts=c=>c.map(p=>{const q=proj(p[0],p[1]);return `${q.x.toFixed(2)},${q.y.toFixed(2)}`;}).join(" ");
   project.features.forEach(f=>{
     const sel=f.id===selected, sw=(sel?4:2.5)*u;
-    if(f.kind==="zone"&&f.coords.length>2){
+    if(isBoundary(f)&&f.coords.length>2){
+      s+=`<polygon data-f="${f.id}" points="${pts(f.coords)}" fill="transparent" stroke="var(--gold)" stroke-width="${(sel?6:4.5)*u}" stroke-dasharray="${12*u} ${7*u}" stroke-linejoin="round"/>`;
+    }else if(f.kind==="zone"&&f.coords.length>2){
       s+=`<polygon data-f="${f.id}" points="${pts(f.coords)}" fill="${f.color}" fill-opacity="${sel?.45:.3}" stroke="${f.color}" stroke-width="${sw}" stroke-linejoin="round"/>`;
     }else if(f.kind==="path"){
       s+=`<polyline data-f="${f.id}" points="${pts(f.coords)}" fill="none" stroke="${f.color}" stroke-width="${(sel?7:5)*u}" stroke-linecap="round" stroke-linejoin="round"/>`;
@@ -449,7 +475,7 @@ function render(){
   // จุดแก้ไขของโซนที่เลือก
   if(mode==="edit"&&selected){
     const f=project.features.find(x=>x.id===selected);
-    if(f&&f.kind!=="pin") f.coords.forEach((c,i)=>{const q=proj(c[0],c[1]);s+=`<circle data-v="${i}" cx="${q.x}" cy="${q.y}" r="${9*u}" fill="var(--gold)" stroke="var(--paper)" stroke-width="${2.5*u}"/>`;});
+    if(f&&f.kind!=="pin") f.coords.forEach((c,i)=>{const q=proj(c[0],c[1]);s+=`<circle data-v="${i}" cx="${q.x}" cy="${q.y}" r="${(i===editV?12:9)*u}" fill="${i===editV?"var(--rec)":"var(--gold)"}" stroke="var(--paper)" stroke-width="${2.5*u}"/>`;});
   }
   // เส้นที่กำลังบันทึก หรือที่กำลังวาด
   const live=rec?rec.points:(draft?draft.coords:null);
@@ -460,7 +486,10 @@ function render(){
     live.forEach((c,i)=>{if(draft||i===0){const q=proj(c[0],c[1]);s+=`<circle cx="${q.x}" cy="${q.y}" r="${(i===0?7:5)*u}" fill="${col}" stroke="var(--paper)" stroke-width="${2*u}"/>`;}});
   }
   // ขอบเขตแผนที่
-  if(project.bounds){
+  const bzone=project.features.find(isBoundary);
+  if(bzone&&bzone.coords.length>2){
+    const big=1e5; s+=`<path d="M${vb.x-big} ${vb.y-big}h${vb.w+2*big}v${vb.h+2*big}h${-(vb.w+2*big)}Z M${bzone.coords.map(c=>{const q=proj(c[0],c[1]);return q.x.toFixed(2)+" "+q.y.toFixed(2);}).join("L")}Z" fill="rgba(20,30,25,${mode==="bounds"?.28:.14})" fill-rule="evenodd" style="pointer-events:none"/>`;
+  }else if(project.bounds){
     const B=project.bounds, a=proj(B.n,B.w), c=proj(B.s,B.e), big=1e5;
     s+=`<path d="M${vb.x-big} ${vb.y-big}h${vb.w+2*big}v${vb.h+2*big}h${-(vb.w+2*big)}Z M${a.x} ${a.y}H${c.x}V${c.y}H${a.x}Z" fill="rgba(20,30,25,${mode==="bounds"?.28:.14})" fill-rule="evenodd" style="pointer-events:none"/>
       <rect x="${a.x}" y="${a.y}" width="${c.x-a.x}" height="${c.y-a.y}" fill="none" stroke="var(--gold)" stroke-width="${3*u}" stroke-dasharray="${10*u} ${6*u}" style="pointer-events:none"/>`;
@@ -481,7 +510,7 @@ function render(){
 const ptr=new Map(); let moved=0,pinch=0,dragV=null;
 svg.addEventListener("pointerdown",e=>{
   const v=e.target.getAttribute&&e.target.getAttribute("data-v");
-  if(mode==="edit"&&v!==null){dragV=+v;e.preventDefault();return;}
+  if(mode==="edit"&&v!==null){dragV=+v;editV=+v;dragMoved=false;e.preventDefault();return;}
   const bc=e.target.getAttribute&&e.target.getAttribute("data-bc");
   if(mode==="bounds"&&bc){dragB=bc;e.preventDefault();return;}
   ptr.set(e.pointerId,{x:e.clientX,y:e.clientY}); moved=0; if(ptr.size===2)pinch=pd();
@@ -492,7 +521,7 @@ window.addEventListener("pointermove",e=>{
     if(dragB.includes("w"))B.w=+ll.lng.toFixed(7); if(dragB.includes("e"))B.e=+ll.lng.toFixed(7); render(); return;}
   if(dragV!==null){
     const f=project.features.find(x=>x.id===selected); const m=c2m(e.clientX,e.clientY); const ll=unproj(m.x,m.y);
-    f.coords[dragV]=[+ll.lat.toFixed(7),+ll.lng.toFixed(7)]; render(); return;
+    f.coords[dragV]=[+ll.lat.toFixed(7),+ll.lng.toFixed(7)]; dragMoved=true; render(); return;
   }
   if(!ptr.has(e.pointerId))return;
   const p=ptr.get(e.pointerId),c={x:e.clientX,y:e.clientY},r=svg.getBoundingClientRect();
@@ -509,7 +538,7 @@ function setBoundsFromView(k){
 }
 function up(e){
   if(dragB){dragB=null;normBounds();persist();renderPanel();return;}
-  if(dragV!==null){dragV=null;persist();renderPanel();return;}
+  if(dragV!==null){dragV=null; if(dragMoved) persist(); render(); renderPanel();return;}
   const had=ptr.has(e.pointerId); ptr.delete(e.pointerId); if(ptr.size<2)pinch=0;
   if(had&&moved<6&&e.type==="pointerup") tap(e);
 }
@@ -552,11 +581,12 @@ function renderPanel(){
       <button class="btn" data-act="startDraw">✏️ วาดเอง</button>
       <button class="btn" data-act="startPin">📍 ปักหมุดตรงนี้</button>
     </div>
-    <div class="row" style="margin-top:8px"><button class="btn ghost" data-act="boundsMode">🗺 ขอบเขตแผนที่${project.bounds?" ✓":""}</button></div>`;
+    <div class="row" style="margin-top:8px"><button class="btn ghost" data-act="boundsMode">🗺 ขอบเขตงาน${project.bounds?" ✓":""}</button></div>`;
     const sel=project.features.find(f=>f.id===selected);
     if(sel){
       const m=sel.kind==="zone"?`พื้นที่ ${fmtA(area(sel.coords))} รอบรูป ${fmtM(length(sel.coords,true))}`:sel.kind==="path"?`ยาว ${fmtM(length(sel.coords,false))}`:`${sel.coords[0][0].toFixed(6)}, ${sel.coords[0][1].toFixed(6)}`;
-      if(sel.kind==="zone"){
+      if(isBoundary(sel)) h+=`<p class="hint" style="margin-top:0">🗺 นี่คือ<b>ขอบเขตงาน</b> แผนที่ภาพวาดจะแสดงเฉพาะพื้นที่ในเส้นนี้</p>`;
+      if(sel.kind==="zone"&&!isBoundary(sel)){
         h+=`<label class="f">ประเภทโซน</label><div class="chips">${zoneTypes().map(t=>`<button data-act="ztype" data-cat="${esc(t[0])}" aria-pressed="${sel.category===t[0]}" style="box-shadow:inset 4px 0 0 ${esc(t[2])}">${esc(t[3])} ${esc(t[1])}</button>`).join("")}<button data-act="ntOpen" aria-pressed="${!!newType}">＋ สร้างประเภทเอง</button></div>`;
         const ct=(project.types||[]).find(t=>t.id===sel.category);
         if(sel.category) h+=`<div class="row" style="margin-top:8px">${ct?`<button class="btn ghost warn" data-act="delType" data-cat="${esc(ct.id)}">ลบประเภท “${esc(ct.name)}”</button>`:""}<button class="btn ghost" data-act="clearType">ไม่ระบุประเภท</button></div>`;
@@ -567,12 +597,23 @@ function renderPanel(){
           <div class="row" style="margin-top:10px"><button class="btn primary" data-act="ntSave">${newType.icon} สร้างและใช้กับโซนนี้</button><button class="btn ghost" data-act="ntCancel">ยกเลิก</button></div>
         </div>`;
       }
-      h+=`<label class="f" for="fname">ชื่อ</label><input class="t" id="fname" value="${esc(sel.name)}">
+      h+=`<label class="f" for="fname">${focusName?(sel.kind==="zone"?"ตั้งชื่อโซนนี้":"ตั้งชื่อ"):"ชื่อ"}</label><input class="t" id="fname" value="${esc(sel.name)}" enterkeyhint="done">`;
+      if(sel.kind==="pin"){
+        const az=autoZone(sel), zs=realZones();
+        h+=`<label class="f" for="fzone">อยู่ในโซน</label><select class="t" id="fzone"><option value="" ${!sel.zoneId?"selected":""}>อัตโนมัติ: ${esc(az?az.name:"ไม่อยู่ในโซนไหน")}</option>${zs.map(z=>`<option value="${esc(z.id)}" ${sel.zoneId===z.id?"selected":""}>${esc((z.icon?z.icon+" ":"")+z.name)}</option>`).join("")}<option value="none" ${sel.zoneId==="none"?"selected":""}>ไม่อยู่ในโซนไหน</option></select>`;
+      }
+      if(sel.kind==="zone"&&!isBoundary(sel)){
+        const inside=project.features.filter(x=>x.kind==="pin"&&zoneOf(x)===sel);
+        h+=`<label class="f">หมุดในโซนนี้ (${inside.length})</label>${inside.length?`<div class="chips">${inside.map(x=>`<button data-act="select" data-id="${esc(x.id)}">${esc(x.icon||"📍")} ${esc(x.name)}</button>`).join("")}</div>`:`<p class="hint" style="margin-top:0">ยังไม่มีหมุดในพื้นที่นี้ ปักหมุดในโซน หรือเลือกโซนในหน้าหมุดได้</p>`}`;
+      }
+      h+=`
         <div class="hint">${m}${sel.kind!=="pin"?` จำนวน ${sel.coords.length} จุด`:""}</div>
         <label class="f">รูปภาพ</label>${photoStrip(sel)}
         <label class="f">สี</label><div class="colors">${COLORS.map(c=>`<button data-act="color" data-c="${c}" style="background:${c}" aria-label="สี" aria-pressed="${c===sel.color}"></button>`).join("")}</div>
         <div class="row" style="margin-top:12px">
           ${sel.kind!=="pin"?`<button class="btn" data-act="edit">ปรับจุดขอบ</button>`:""}
+          ${sel.kind==="zone"?`<button class="btn" data-act="toggleBoundary">${isBoundary(sel)?"เลิกใช้เป็นขอบเขตงาน":"ใช้เป็นขอบเขตงาน"}</button>`:""}
+          ${sel.kind==="pin"&&sel.zoneId&&sel.zoneId!=="none"?`<button class="btn ghost" data-act="pinUnzone">เอาออกจากโซน</button>`:""}
           <button class="btn ghost" data-act="deselect">เสร็จ</button>
           <button class="btn ghost warn" data-act="del">ลบ${sel.kind==="zone"?"โซน":sel.kind==="path"?"ทางเดิน":"หมุด"}นี้</button>
         </div>`;
@@ -641,8 +682,8 @@ function renderPanel(){
       </div>`;
   }
   else if(mode==="edit"){
-    h+=`<h3>ปรับจุดขอบ</h3><p class="hint" style="margin-top:0">ลากจุดสีเหลืองเพื่อแก้ขอบเขต</p>
-      <div class="row" style="margin-top:10px"><button class="btn primary" data-act="deselectEdit">เสร็จ</button></div>`;
+    h+=`<h3>ปรับจุดขอบ</h3><p class="hint" style="margin-top:0">ลากจุดสีเหลืองเพื่อแก้รูปร่าง แตะจุดเพื่อเลือก (จุดที่เลือกเป็นสีแดง) แล้วกดลบได้</p>
+      <div class="row" style="margin-top:10px">${editV!==null?`<button class="btn ghost warn" data-act="vDel">ลบจุดที่เลือก</button>`:""}<button class="btn primary" data-act="deselectEdit">เสร็จ</button></div>`;
   }
   else if(mode==="cloud"){ h+=cloudPanel(); }
   else if(mode==="projects"){
@@ -655,9 +696,11 @@ function renderPanel(){
   }
   else if(mode==="bounds"){
     const B=project.bounds, wM=B?distM({lat:B.s,lng:B.w},{lat:B.s,lng:B.e}):0, hM=B?distM({lat:B.s,lng:B.w},{lat:B.n,lng:B.w}):0;
-    h+=`<h3>🗺 ขอบเขตแผนที่</h3><p class="hint" style="margin-top:0">กำหนดกรอบพื้นที่ที่แผนที่ภาพวาดจะแสดง ลากมุมสีทองเพื่อปรับ หรือเลื่อนและซูมให้เห็นพื้นที่ที่ต้องการแล้วกด “ใช้กรอบหน้าจอนี้”${B?`<br>ขนาดตอนนี้ ${fmtM(wM)} × ${fmtM(hM)}`:""}</p>
-      <div class="row" style="margin-top:10px"><button class="btn" data-act="boundsView">ใช้กรอบหน้าจอนี้</button><button class="btn primary" data-act="back">เสร็จ</button></div>
-      ${B?`<div class="row" style="margin-top:8px"><button class="btn ghost warn" data-act="boundsClear">ล้างขอบเขต</button></div>`:""}`;
+    const bz=project.features.find(isBoundary);
+    h+=`<h3>🗺 ขอบเขตงาน</h3><p class="hint" style="margin-top:0">${bz?`ใช้รูปทรง “${esc(bz.name)}” เป็นขอบเขต พื้นที่ ${fmtA(area(bz.coords))} แตะเส้นสีทองเพื่อแก้ชื่อหรือปรับจุดขอบ`:"เดินรอบหรือวาดขอบเขตงานเป็นรูปทรงอะไรก็ได้แบบเดียวกับโซน หรือใช้กรอบสี่เหลี่ยม"}${!bz&&B?`<br>กรอบสี่เหลี่ยมตอนนี้ ${fmtM(wM)} × ${fmtM(hM)} (ลากมุมสีทองเพื่อปรับ)`:""}</p>
+      <div class="row" style="margin-top:10px"><button class="btn primary" data-act="boundWalk">🚶 เดินรอบขอบเขต</button><button class="btn" data-act="boundDraw">✏️ วาดขอบเขตเอง</button></div>
+      ${!bz?`<div class="row" style="margin-top:8px"><button class="btn" data-act="boundsView">▭ ใช้กรอบสี่เหลี่ยมจากหน้าจอนี้</button></div>`:""}
+      <div class="row" style="margin-top:8px">${bz||B?`<button class="btn ghost warn" data-act="boundDelete">ลบขอบเขตงาน</button>`:""}<button class="btn ghost" data-act="back">เสร็จ</button></div>`;
   }
   else if(mode==="export"){
     h+=`<h3>ส่งออกข้อมูล</h3>
@@ -676,12 +719,14 @@ function renderPanel(){
       <div class="row" style="margin-top:8px"><button class="btn primary" data-act="pasteGo">นำเข้าข้อความนี้</button></div>`:""}
       <div class="row" style="margin-top:14px"><button class="btn ghost warn" data-act="clearAll">ล้างทั้งหมดและเริ่มงานใหม่</button></div><p class="hint">ประเภทโซนที่สร้างเองจะยังอยู่ ส่งออกไฟล์เก็บไว้ก่อนล้าง</p>`;
   }
-  panel.innerHTML=h;
+  panel.innerHTML=h; document.querySelector(".app").dataset.mode=mode;
   const nt=$("ntName"); if(nt) nt.oninput=()=>{newType.name=nt.value;};
   const pn=$("projName"); if(pn) pn.oninput=()=>{project.name=pn.value.slice(0,80)||"ไม่มีชื่อ"; $("pname").value=project.name; persist(); const r=panel.querySelector(".item.sel .nm"); if(r) r.textContent=project.name;};
   const lp=$("lpName"); if(lp) lp.oninput=()=>{const f=project.features.find(x=>x.id===lastPin); if(f){f.name=lp.value.slice(0,60)||"ไม่มีชื่อ"; render(); persist();}};
   lp&&lp.addEventListener("keydown",e=>{if(e.key==="Enter")lp.blur();});
   fillThumbs();
+  const fz=$("fzone"); if(fz) fz.onchange=()=>{const f=project.features.find(x=>x.id===selected); if(f){if(fz.value) f.zoneId=fz.value; else delete f.zoneId; persist(); renderPanel(); toast("บันทึกโซนของหมุดแล้ว");}};
+  if(focusName&&$("fname")){const i=$("fname"); focusName=false; i.focus(); i.select(); i.addEventListener("keydown",e=>{if(e.key==="Enter")i.blur();});}
   const fn=$("fname"); if(fn) fn.oninput=()=>{const f=project.features.find(x=>x.id===selected); if(f){f.name=fn.value.slice(0,60)||"ไม่มีชื่อ"; render(); persist(); panel.querySelectorAll(".item.sel .nm").forEach(n=>n.textContent=f.name);}};
 }
 
@@ -719,6 +764,22 @@ panel.addEventListener("click",async e=>{
   }
   else if(a==="importPick"){$("importFile").click(); return;}
   else if(a==="openImport"){mode="export";}
+  else if(a==="toggleBoundary"){const f=project.features.find(x=>x.id===selected); if(!f) return; if(isBoundary(f)) delete f.role; else {project.features.forEach(x=>{if(isBoundary(x)) delete x.role;}); f.role="boundary"; if(/^โซน \d+$/.test(f.name)) f.name="ขอบเขตงาน";} persist(); toast(isBoundary(f)?"ตั้งเป็นขอบเขตงานแล้ว":"เลิกใช้เป็นขอบเขตงานแล้ว");}
+  else if(a==="pinUnzone"){const f=project.features.find(x=>x.id===selected); if(f){f.zoneId="none"; persist(); toast("เอาหมุดออกจากโซนแล้ว");}}
+  else if(a==="boundWalk"){pendingRole="boundary"; if(!ensureGPS()) return; rec={points:[],paused:false,transport:"walk",dist:0,lastAcc:null,speed:null,skipped:0,gaps:0}; mode="rec"; selected=null; keepAwake(true); toast("เดินรอบขอบเขตงาน ครบรอบแล้วกด “ปิดเป็นโซน”");}
+  else if(a==="boundDraw"){pendingRole="boundary"; draft={kind:"zone",color:"#f2a516",coords:[]}; mode="draw"; selected=null; $("stage").classList.add("drawing"); toast("แตะบนแผนที่ทีละจุดรอบขอบเขตงาน");}
+  else if(a==="boundDelete"){
+    if(b.dataset.confirm!=="1"){b.dataset.confirm="1"; b.textContent="แตะอีกครั้งเพื่อลบขอบเขตงาน"; return;}
+    const i=project.features.findIndex(isBoundary);
+    undoBuf={msg:"ลบขอบเขตงานแล้ว",kind:"all",project:JSON.parse(JSON.stringify(project))};
+    if(i>=0) project.features.splice(i,1); if(project.boundsFrom!=="zone"||i<0){delete project.bounds; delete project.boundsFrom;}
+    mode="idle"; persist();
+  }
+  else if(a==="vDel"){
+    const f=project.features.find(x=>x.id===selected); if(!f||editV===null) return;
+    const min=f.kind==="zone"?3:2; if(f.coords.length<=min){toast(`ต้องมีอย่างน้อย ${min} จุด`);return;}
+    f.coords.splice(editV,1); editV=null; persist(); toast("ลบจุดแล้ว");
+  }
   else if(a==="newProject"){newProject(); return;}
   else if(a==="openLocal"){if(b.dataset.lid!==project.lid) openLocal(b.dataset.lid); else {mode="idle";}}
   else if(a==="delLocal"){
@@ -727,7 +788,6 @@ panel.addEventListener("click",async e=>{
     delete lib[b.dataset.lid]; libSave(lib); toast(`ลบงาน “${p.name}” ออกจากเครื่องแล้ว${p.cloudId?" (บน Cloud ยังอยู่)":""}`);
   }
   else if(a==="boundsMode"){
-    if(!project.bounds) setBoundsFromView(.8);
     mode="bounds"; selected=null;
   }
   else if(a==="boundsView"){setBoundsFromView(.92); persist();}
@@ -774,8 +834,9 @@ panel.addEventListener("click",async e=>{
     const kind=a==="finishZone"?"zone":"path";
     const coords=simplify(rec.points,TRANSPORT[rec.transport].tol);
     const f={id:uid(),kind,name:nextName(kind),color:nextColor(),coords,created:Date.now()};
-    project.features.push(f); selected=f.id; endRec(); persist();
-    toast(kind==="zone"?`บันทึก ${f.name} แล้ว พื้นที่ ${fmtA(area(coords))} เลือกประเภทโซนด้านล่างได้`:`บันทึก ${f.name} แล้ว`);
+    if(kind==="zone"&&pendingRole==="boundary"){project.features.forEach(x=>{if(isBoundary(x)) delete x.role;}); f.role="boundary"; f.name="ขอบเขตงาน"; f.color="#f2a516";}
+    project.features.push(f); selected=f.id; endRec(); pendingRole=null; focusName=true; persist();
+    toast(isBoundary(f)?`บันทึกขอบเขตงานแล้ว พื้นที่ ${fmtA(area(coords))}`:kind==="zone"?`บันทึกโซนแล้ว ${fmtA(area(coords))} ตั้งชื่อและเลือกประเภทได้เลย`:`บันทึก ${f.name} แล้ว ตั้งชื่อได้เลย`);
   }
   else if(a==="cancel"){ if(mode==="rec")endRec(); draft=null; mode="idle"; }
   else if(a==="startDraw"){draft={kind:"zone",color:nextColor(),coords:[]}; mode="draw"; selected=null; $("stage").classList.add("drawing");}
@@ -783,7 +844,8 @@ panel.addEventListener("click",async e=>{
   else if(a==="undo"){draft.coords.pop();}
   else if(a==="finishDraw"){
     const f={id:uid(),kind:draft.kind,name:nextName(draft.kind),color:draft.color,coords:draft.coords,created:Date.now()};
-    project.features.push(f); selected=f.id; draft=null; mode="idle"; persist(); toast(`บันทึก ${f.name} แล้ว`);
+    if(f.kind==="zone"&&pendingRole==="boundary"){project.features.forEach(x=>{if(isBoundary(x)) delete x.role;}); f.role="boundary"; f.name="ขอบเขตงาน"; f.color="#f2a516";}
+    project.features.push(f); selected=f.id; draft=null; mode="idle"; pendingRole=null; focusName=true; persist(); toast(isBoundary(f)?"บันทึกขอบเขตงานแล้ว":`บันทึก ${f.name} แล้ว ตั้งชื่อได้เลย`);
   }
   else if(a==="startPin"){if(!ensureGPS())return; mode="pin"; selected=null; pinCount=0;}
   else if(a==="savePin"){
@@ -794,7 +856,7 @@ panel.addEventListener("click",async e=>{
   }
   else if(a==="select"){selected=b.dataset.id===selected?null:b.dataset.id;}
   else if(a==="color"){const f=project.features.find(x=>x.id===selected); f.color=b.dataset.c; persist();}
-  else if(a==="edit"){mode="edit";}
+  else if(a==="edit"){mode="edit"; editV=null;}
   else if(a==="deselectEdit"){mode="idle";}
   else if(a==="deselect"){selected=null;}
   else if(a==="del"){
@@ -987,7 +1049,7 @@ async function syncNow(){
   try{
     if(!project.cloudId){project.cloudId="p-"+Date.now().toString(36)+uid().slice(0,4); localSave();}
     const pid=project.cloudId, M=syncMeta(pid);
-    const docs=project.features.map(f=>{const d={kind:f.kind,name:f.name,color:f.color,category:f.category||null,icon:f.icon||null,acc:f.acc||null,photos:f.photos||[],coords:f.coords.map(c=>({lat:c[0],lng:c[1]})),created:f.created||null}; return [f.id,d,fnv(JSON.stringify(d))];});
+    const docs=project.features.map(f=>{const d={kind:f.kind,name:f.name,color:f.color,category:f.category||null,icon:f.icon||null,acc:f.acc||null,photos:f.photos||[],coords:f.coords.map(c=>({lat:c[0],lng:c[1]})),created:f.created||null,role:f.role||null,zoneId:f.zoneId||null}; return [f.id,d,fnv(JSON.stringify(d))];});
     const used=project.features.flatMap(f=>(f.photos||[]).map(ph=>[ph,f.id]));
     const gone=Object.keys(M.f).filter(id=>!project.features.some(f=>f.id===id)), goneP=Object.keys(M.ph).filter(ph=>!used.some(u=>u[0]===ph));
     CLOUD.pending=docs.filter(d=>M.f[d[0]]!==d[2]).length+used.filter(u=>!M.ph[u[0]]).length+gone.length+goneP.length;
@@ -1028,7 +1090,7 @@ async function cloudOpen(pid){
     const P=pd.data(), M={p:"",f:{},ph:{}};
     for(const d of psn.docs){const blob=await (await fetch(d.data().data)).blob(); await PDB.put(d.id,blob); M.ph[d.id]=1;}
     const features=fsn.docs.map(d=>{const x=d.data(); const f={id:d.id,kind:x.kind,name:x.name,color:x.color,coords:(x.coords||[]).map(c=>[c.lat,c.lng]),created:x.created||Date.now()};
-      if(x.category)f.category=x.category; if(x.icon)f.icon=x.icon; if(x.acc)f.acc=x.acc; if(x.photos&&x.photos.length)f.photos=x.photos; return f;}).sort((a,b)=>(a.created||0)-(b.created||0));
+      if(x.category)f.category=x.category; if(x.icon)f.icon=x.icon; if(x.acc)f.acc=x.acc; if(x.photos&&x.photos.length)f.photos=x.photos; if(x.role)f.role=x.role; if(x.zoneId)f.zoneId=x.zoneId; return f;}).sort((a,b)=>(a.created||0)-(b.created||0));
     localSave(); const existing=Object.values(libLoad()).find(x=>x.cloudId===pid);
     project={name:P.name||"งานจาก Cloud",origin:P.origin||null,types:P.types||[],features,cloudId:pid,lid:existing?existing.lid:undefined};
     if(P.bounds&&isFinite(P.bounds.n)) project.bounds=P.bounds; undoBuf=null;
@@ -1103,7 +1165,9 @@ function geojson(){
     if(f.photos&&f.photos.length) props.photos=f.photos.map(id=>`photos/${id}.jpg`);
     if(f.kind==="zone") props.area_m2=Math.round(area(f.coords));
     if(f.kind==="path") props.length_m=Math.round(length(f.coords,false));
-    return {type:"Feature",properties:props,geometry};
+    if(f.role) props.role=f.role;
+    if(f.kind==="pin"){const z=zoneOf(f); if(z){props.zone=z.name; props.zone_id=z.id;} if(f.zoneId) props.zone_manual=f.zoneId;}
+    return {type:"Feature",id:f.id,properties:props,geometry};
   })},null,2);
 }
 function baseName(){return (project.name||"zones").replace(/[\\/:*?"<>|]/g,"").trim()||"zones";}
@@ -1147,7 +1211,7 @@ async function importFromFile(file){
       gj=JSON.parse(await gf.async("string"));
       for(const x of all) if(/^photos\/[^/]+\.(jpe?g|png|webp)$/i.test(x.name)){const id="ph-"+uid(); await PDB.put(id,new Blob([await x.async("arraybuffer")],{type:"image/jpeg"})); photoMap[x.name]=id; np++;}
     }else gj=JSON.parse(await readText(file));
-    const list=gj.type==="FeatureCollection"?gj.features:[gj]; let n=0;
+    const list=gj.type==="FeatureCollection"?gj.features:[gj]; let n=0; const idMap={};
     (list||[]).forEach(ft=>{
       const g=ft&&ft.geometry, pr=(ft&&ft.properties)||{}; if(!g) return;
       const ll=c=>[+(+c[1]).toFixed(7),+(+c[0]).toFixed(7)];
@@ -1161,9 +1225,13 @@ async function importFromFile(file){
       const f={id:uid(),kind,name:String(pr.name||nextName(kind)).slice(0,60),color,coords,created:Date.now()};
       if(pr.category) f.category=String(pr.category).slice(0,40);
       if(pr.icon) f.icon=String(pr.icon).slice(0,8);
+      if(pr.role==="boundary"&&kind==="zone"){project.features.forEach(x=>{if(x.kind==="zone"&&x.role==="boundary") delete x.role;}); f.role="boundary";}
+      if(typeof ft.id==="string") idMap[ft.id]=f.id;
+      if(kind==="pin"&&pr.zone_manual) f._zm=String(pr.zone_manual);
       if(Array.isArray(pr.photos)){const ids=pr.photos.map(x=>photoMap[x]).filter(Boolean); if(ids.length) f.photos=ids;}
       project.features.push(f); n++;
     });
+    project.features.forEach(f=>{if(f._zm){if(f._zm==="none") f.zoneId="none"; else if(idMap[f._zm]) f.zoneId=idMap[f._zm]; delete f._zm;}});
     if(Array.isArray(gj.zone_types)) gj.zone_types.filter(t=>t&&t.custom&&t.id&&t.name).forEach(t=>{
       project.types=project.types||[];
       if(!project.types.some(x=>x.id===String(t.id))) project.types.push({id:String(t.id).slice(0,40),name:String(t.name).slice(0,40),icon:String(t.icon||"📍").slice(0,8),color:/^#[0-9a-f]{6}$/i.test(t.color||"")?t.color:"#3d8bfd"});
