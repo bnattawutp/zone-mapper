@@ -752,11 +752,33 @@ function renderPanel(){
       <div class="row" style="margin-top:10px">${editV!==null?`<button class="btn ghost warn" data-act="vDel">ลบจุดที่เลือก</button>`:""}<button class="btn primary" data-act="deselectEdit">เสร็จ</button></div>`;
   }
   else if(mode==="cloud"){ h+=cloudPanel(); }
+  else if(mode==="info"){
+    const I=project.info||{}, sc=I.schedule||[];
+    h+=`<h3>ℹ️ ข้อมูลงาน (ผู้เข้างานเห็นในแท็บข้อมูลงาน)</h3>
+      <label class="f" for="iDates" style="margin-top:0">วันที่จัดงาน</label><input class="t" id="iDates" data-k="dates" placeholder="เช่น 27 พ.ย. 2569 – 3 ม.ค. 2570" value="${esc(I.dates||"")}">
+      <label class="f" for="iHours">เวลาเปิด–ปิด</label><input class="t" id="iHours" data-k="hours" placeholder="เช่น 07:30–23:00 น." value="${esc(I.hours||"")}">
+      <label class="f" for="iFee">ค่าเข้าชม</label><input class="t" id="iFee" data-k="fee" placeholder="เช่น เข้าฟรี" value="${esc(I.fee||"")}">
+      <label class="f" for="iPlace">สถานที่</label><input class="t" id="iPlace" data-k="place" placeholder="เช่น สวน อบจ.เชียงใหม่" value="${esc(I.place||"")}">
+      <label class="f" for="iDesc">รายละเอียด</label><textarea class="t" id="iDesc" data-k="desc" rows="3" placeholder="ข้อความแนะนำงานสั้น ๆ">${esc(I.desc||"")}</textarea>
+      <label class="f">รอบการแสดง / กิจกรรม</label>
+      <div class="list" style="margin-top:0">${sc.map((r,i)=>`<div class="prow"><input class="t" style="flex:0 0 84px" data-si="${i}" data-sk="time" placeholder="18:30" value="${esc(r.time||"")}"><input class="t" data-si="${i}" data-sk="title" placeholder="ชื่อการแสดง" value="${esc(r.title||"")}"><button class="btn ghost warn" data-act="schDel" data-i="${i}" aria-label="ลบรอบนี้">✕</button></div>`).join("")}</div>
+      <div class="row" style="margin-top:8px"><button class="btn" data-act="schAdd">＋ เพิ่มรอบ</button><button class="btn primary" data-act="projectsBack">เสร็จ</button></div>
+      <p class="hint">บันทึกอัตโนมัติและซิงก์ขึ้น Cloud</p>`;
+  }
+  else if(mode==="qr"){
+    const url=project.cloudId?`${location.origin}/map/?p=${encodeURIComponent(project.cloudId)}`:"";
+    h+=`<h3>📱 QR สำหรับผู้เข้างาน</h3>${url?`<div id="qrBox" style="display:grid;place-items:center;background:#fff;border-radius:16px;padding:14px;margin:4px 0 8px"></div>
+      <p class="hint" style="margin-top:0;word-break:break-all">${esc(url)}</p>
+      <div class="row" style="margin-top:8px"><button class="btn primary" data-act="qrSave">บันทึกรูป QR</button><button class="btn" data-act="qrCopy">คัดลอกลิงก์</button></div>
+      <div class="row" style="margin-top:8px"><a class="btn" style="text-align:center;text-decoration:none" href="${esc(url)}" target="_blank" rel="noopener">เปิดดูหน้าผู้เข้างาน ↗</a><button class="btn ghost" data-act="projectsBack">กลับ</button></div>`
+      :`<p class="hint" style="margin-top:0">ต้องอัปงานขึ้น Cloud ก่อน: กด ☁️ แล้วล็อกอิน ระบบจะอัปให้อัตโนมัติ จากนั้นกลับมาที่นี่</p><div class="row" style="margin-top:10px"><button class="btn primary" data-act="goCloud">☁️ ไปที่ Cloud</button><button class="btn ghost" data-act="projectsBack">กลับ</button></div>`}`;
+  }
   else if(mode==="projects"){
     const lib=Object.values(libLoad()).sort((a,b)=>(b.updated||0)-(a.updated||0));
     h+=`<h3>📁 งานทั้งหมดในเครื่องนี้</h3>
       <label class="f" for="projName" style="margin-top:0">ชื่องานที่เปิดอยู่</label><input class="t" id="projName" value="${esc(project.name)}">
-      <div class="row" style="margin-top:10px"><button class="btn primary" data-act="newProject">＋ สร้างงานใหม่</button><button class="btn ghost" data-act="back">กลับ</button></div>
+      <div class="row" style="margin-top:10px"><button class="btn" data-act="infoMode">ℹ️ ข้อมูลงาน</button><button class="btn" data-act="qrMode">📱 QR ผู้เข้างาน</button></div>
+      <div class="row" style="margin-top:8px"><button class="btn primary" data-act="newProject">＋ สร้างงานใหม่</button><button class="btn ghost" data-act="back">กลับ</button></div>
       <div class="list">${lib.map(p=>`<div class="prow"><button class="item ${p.lid===project.lid?"sel":""}" data-act="openLocal" data-lid="${esc(p.lid)}"><span class="nm">${esc(p.name||"ไม่มีชื่อ")}</span><span class="meta">${p.lid===project.lid?"เปิดอยู่ · ":""}${(p.features||[]).length} รายการ${p.cloudId?" · ☁️":""}</span></button>${p.lid!==project.lid?`<button class="btn ghost warn" data-act="delLocal" data-lid="${esc(p.lid)}">ลบ</button>`:""}</div>`).join("")}</div>
       <p class="hint">แต่ละงานมีโซน หมุด รูป และขอบเขตแผนที่แยกกัน ลบงานในเครื่องแล้วข้อมูลที่อัปขึ้น Cloud ไว้ยังอยู่ เปิดกลับได้จาก ☁️</p>`;
   }
@@ -793,6 +815,9 @@ function renderPanel(){
   const lp=$("lpName"); if(lp) lp.oninput=()=>{const f=project.features.find(x=>x.id===lastPin); if(f){f.name=lp.value.slice(0,60)||"ไม่มีชื่อ"; render(); persist();}};
   lp&&lp.addEventListener("keydown",e=>{if(e.key==="Enter")lp.blur();});
   fillThumbs();
+  panel.querySelectorAll("[data-k]").forEach(inp=>inp.oninput=()=>{project.info=project.info||{}; project.info[inp.dataset.k]=inp.value.slice(0,600); persist();});
+  panel.querySelectorAll("[data-sk]").forEach(inp=>inp.oninput=()=>{const r=project.info.schedule[+inp.dataset.si]; if(r){r[inp.dataset.sk]=inp.value.slice(0,120); persist();}});
+  if(mode==="qr"&&$("qrBox")) drawQR($("qrBox"));
   const fz=$("fzone"); if(fz) fz.onchange=()=>{const f=project.features.find(x=>x.id===selected); if(f){if(fz.value) f.zoneId=fz.value; else delete f.zoneId; persist(); renderPanel(); toast("บันทึกโซนของหมุดแล้ว");}};
   if(focusName&&$("fname")){const i=$("fname"); focusName=false; i.focus(); i.select(); i.addEventListener("keydown",e=>{if(e.key==="Enter")i.blur();});}
   const fn=$("fname"); if(fn) fn.oninput=()=>{const f=project.features.find(x=>x.id===selected); if(f){f.name=fn.value.slice(0,60)||"ไม่มีชื่อ"; render(); persist(); panel.querySelectorAll(".item.sel .nm").forEach(n=>n.textContent=f.name);}};
@@ -832,6 +857,14 @@ panel.addEventListener("click",async e=>{
   }
   else if(a==="importPick"){$("importFile").click(); return;}
   else if(a==="openImport"){mode="export";}
+  else if(a==="infoMode"){mode="info";}
+  else if(a==="qrMode"){mode="qr";}
+  else if(a==="projectsBack"){mode="projects";}
+  else if(a==="goCloud"){mode="cloud";}
+  else if(a==="schAdd"){project.info=project.info||{}; (project.info.schedule=project.info.schedule||[]).push({time:"",title:""}); persist(); renderPanel(); const ins=panel.querySelectorAll('[data-sk="time"]'); if(ins.length) ins[ins.length-1].focus(); return;}
+  else if(a==="schDel"){project.info.schedule.splice(+b.dataset.i,1); persist();}
+  else if(a==="qrSave"){qrSave(); return;}
+  else if(a==="qrCopy"){try{await navigator.clipboard.writeText(`${location.origin}/map/?p=${encodeURIComponent(project.cloudId)}`); toast("คัดลอกลิงก์แล้ว");}catch(err){toast("คัดลอกไม่สำเร็จ");} return;}
   else if(a==="sheetToggle"){sheetOpen=!sheetOpen;}
   else if(a==="toggleBoundary"){const f=project.features.find(x=>x.id===selected); if(!f) return; if(isBoundary(f)) delete f.role; else {project.features.forEach(x=>{if(isBoundary(x)) delete x.role;}); f.role="boundary"; if(/^โซน \d+$/.test(f.name)) f.name="ขอบเขตงาน";} persist(); toast(isBoundary(f)?"ตั้งเป็นขอบเขตงานแล้ว":"เลิกใช้เป็นขอบเขตงานแล้ว");}
   else if(a==="pinUnzone"){const f=project.features.find(x=>x.id===selected); if(f){f.zoneId="none"; persist(); toast("เอาหมุดออกจากโซนแล้ว");}}
@@ -1123,7 +1156,7 @@ async function syncNow(){
     const gone=Object.keys(M.f).filter(id=>!project.features.some(f=>f.id===id)), goneP=Object.keys(M.ph).filter(ph=>!used.some(u=>u[0]===ph));
     CLOUD.pending=docs.filter(d=>M.f[d[0]]!==d[2]).length+used.filter(u=>!M.ph[u[0]]).length+gone.length+goneP.length;
     CLOUD.state=CLOUD.pending?"syncing":"ok"; cloudUI();
-    const pmeta={name:project.name,owner:uidv,origin:project.origin||null,types:project.types||[],count:project.features.length,bounds:project.bounds||null};
+    const pmeta={name:project.name,info:project.info||null,owner:uidv,origin:project.origin||null,types:project.types||[],count:project.features.length,bounds:project.bounds||null};
     const ph=fnv(JSON.stringify(pmeta));
     if(M.p!==ph){await fs.setDoc(fs.doc(db,"projects",pid),{...pmeta,updated:fs.serverTimestamp()},{merge:true}); M.p=ph; saveSyncMeta(pid,M);}
     const step=()=>{CLOUD.pending=Math.max(0,CLOUD.pending-1); saveSyncMeta(pid,M); cloudUI();};
@@ -1162,7 +1195,7 @@ async function cloudOpen(pid){
       if(x.category)f.category=x.category; if(x.icon)f.icon=x.icon; if(x.acc)f.acc=x.acc; if(x.photos&&x.photos.length)f.photos=x.photos; if(x.role)f.role=x.role; if(x.zoneId)f.zoneId=x.zoneId; return f;}).sort((a,b)=>(a.created||0)-(b.created||0));
     localSave(); const existing=Object.values(libLoad()).find(x=>x.cloudId===pid);
     project={name:P.name||"งานจาก Cloud",origin:P.origin||null,types:P.types||[],features,cloudId:pid,lid:existing?existing.lid:undefined};
-    if(P.bounds&&isFinite(P.bounds.n)) project.bounds=P.bounds; undoBuf=null;
+    if(P.bounds&&isFinite(P.bounds.n)) project.bounds=P.bounds; if(P.info) project.info=P.info; undoBuf=null;
     saveSyncMeta(pid,M); $("pname").value=project.name; selected=null; mode="idle"; localSave(); persist(); render(); renderPanel(); fit();
     toast(`โหลด ${features.length} รายการ รูป ${psn.size} รูปแล้ว`);
   }catch(e){toast("โหลดงานไม่สำเร็จ");}
@@ -1175,7 +1208,8 @@ function cloudPanel(){
     <div class="row" style="margin-top:10px"><button class="btn primary" data-act="signin">ล็อกอินด้วย Google</button><button class="btn ghost" data-act="back">กลับ</button></div>`;
   const st={syncing:`กำลังอัป ${CLOUD.pending} รายการ…`,ok:`อัปครบแล้ว${CLOUD.last?` (${new Date(CLOUD.last).toLocaleTimeString("th-TH",{hour:"2-digit",minute:"2-digit"})})`:""}`,error:CLOUD.err}[CLOUD.state]||"";
   h+=`<p class="hint" style="margin-top:0">ล็อกอินเป็น <b>${esc(CLOUD.user.email||CLOUD.user.displayName||"บัญชี Google")}</b><br>สถานะ: ${esc(st)}${project.cloudId?`<br>รหัสงานบน Cloud: ${esc(project.cloudId)}<br><a href="/map/?p=${encodeURIComponent(project.cloudId)}" target="_blank" rel="noopener">🗺 เปิดแผนที่ภาพวาดของงานนี้ ↗</a>`:""}</p>
-    <div class="row" style="margin-top:10px"><button class="btn primary" data-act="syncNow" ${CLOUD.busy?"disabled":""}>อัปตอนนี้</button><button class="btn" data-act="cloudList">เปิดงานจาก Cloud</button></div>`;
+    <div class="row" style="margin-top:10px"><button class="btn primary" data-act="syncNow" ${CLOUD.busy?"disabled":""}>อัปตอนนี้</button><button class="btn" data-act="cloudList">เปิดงานจาก Cloud</button></div>
+    ${project.cloudId?`<div class="row" style="margin-top:8px"><button class="btn" data-act="qrMode">📱 QR สำหรับผู้เข้างาน</button></div>`:""}`;
   if(CLOUD.list) h+=CLOUD.list.length?`<div class="list">${CLOUD.list.map(p=>`<button class="item" data-act="cloudOpen" data-pid="${esc(p.id)}"><span class="nm">${esc(p.name||p.id)}</span><span class="meta">${p.id===project.cloudId?"งานนี้ · ":""}${p.count||0} รายการ</span></button>`).join("")}</div>`:`<p class="hint">ยังไม่มีงานบน Cloud</p>`;
   h+=`<div class="row" style="margin-top:12px"><button class="btn ghost" data-act="signout">ออกจากระบบ</button><button class="btn ghost" data-act="back">กลับ</button></div>`;
   return h;
@@ -1222,9 +1256,33 @@ if(location.origin===NEW_ORIGIN&&MIG_PEER&&/[?&]migrate=1/.test(location.search)
   MIG_PEER.postMessage("zm-ready",OLD_ORIGIN);
 }
 
+/* ===================== QR สำหรับผู้เข้างาน ===================== */
+let qrLibP=null;
+function loadQR(){
+  if(window.QRCode) return Promise.resolve(window.QRCode);
+  return qrLibP||(qrLibP=new Promise((res,rej)=>{const sc=document.createElement("script"); sc.src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js";
+    sc.integrity="sha384-3zSEDfvllQohrq0PHL1fOXJuC/jSOO34H46t6UQfobFOmxE5BpjjaIJY5F2/bMnU"; sc.crossOrigin="anonymous";
+    sc.onload=()=>res(window.QRCode); sc.onerror=()=>{qrLibP=null;rej(new Error("qr"));}; document.head.appendChild(sc);}));
+}
+async function drawQR(box){
+  const url=`${location.origin}/map/?p=${encodeURIComponent(project.cloudId)}`;
+  try{const Q=await loadQR(); box.innerHTML=""; new Q(box,{text:url,width:220,height:220,correctLevel:Q.CorrectLevel.M});}
+  catch(e){box.innerHTML=`<p class="hint">โหลดตัวสร้าง QR ไม่สำเร็จ (ต้องต่อเน็ต)</p>`;}
+}
+function qrSave(){
+  const src=$("qrBox")&&$("qrBox").querySelector("canvas"); if(!src){toast("ยังสร้าง QR ไม่เสร็จ");return;}
+  const W=600,H=760,c=document.createElement("canvas"); c.width=W; c.height=H; const g=c.getContext("2d");
+  g.fillStyle="#fff"; g.fillRect(0,0,W,H); g.fillStyle="#13251c"; g.textAlign="center";
+  g.font="600 40px 'IBM Plex Sans Thai',sans-serif"; g.fillText(project.name||"แผนที่งาน",W/2,70);
+  g.font="400 26px 'IBM Plex Sans Thai',sans-serif"; g.fillText("สแกนเพื่อดูแผนที่และตำแหน่งของคุณ",W/2,112);
+  g.imageSmoothingEnabled=false; g.drawImage(src,90,150,420,420);
+  g.font="400 20px 'IBM Plex Sans Thai',sans-serif"; g.fillStyle="#5a6d63"; g.fillText(`${location.host}/map`,W/2,620);
+  c.toBlob(b=>{saveBlob(b,(project.name||"map").replace(/[\\/:*?"<>|]/g,"")+"-QR.png"); toast("บันทึกรูป QR แล้ว");},"image/png");
+}
+
 /* ===================== ส่งออก ===================== */
 function geojson(){
-  return JSON.stringify({type:"FeatureCollection",name:project.name,...(project.bounds?{bbox:[project.bounds.w,project.bounds.s,project.bounds.e,project.bounds.n]}:{}),zone_types:zoneTypes().map(t=>({id:t[0],name:t[1],color:t[2],icon:t[3],custom:t[0].startsWith("custom-")})),features:project.features.map(f=>{
+  return JSON.stringify({type:"FeatureCollection",name:project.name,...(project.info?{event:project.info}:{}),...(project.bounds?{bbox:[project.bounds.w,project.bounds.s,project.bounds.e,project.bounds.n]}:{}),zone_types:zoneTypes().map(t=>({id:t[0],name:t[1],color:t[2],icon:t[3],custom:t[0].startsWith("custom-")})),features:project.features.map(f=>{
     const ll=f.coords.map(c=>[c[1],c[0]]);
     const geometry=f.kind==="zone"?{type:"Polygon",coordinates:[[...ll,ll[0]]]}:f.kind==="path"?{type:"LineString",coordinates:ll}:{type:"Point",coordinates:ll[0]};
     const props={name:f.name,kind:f.kind,color:f.color};
