@@ -841,12 +841,20 @@ async function cloudInit(){
     const a=app.initializeApp(FIREBASE_CONFIG), au=auth.getAuth(a);
     CLOUD.fb={auth,fs,au,db:fs.getFirestore(a)};
     auth.onAuthStateChanged(au,u=>{CLOUD.user=u; CLOUD.state=u?"ok":"off"; cloudUI(); if(u) scheduleSync(300);});
+    auth.getRedirectResult(au).catch(e=>{CLOUD.err="ล็อกอินไม่สำเร็จ ("+(e&&e.code||"ไม่ทราบสาเหตุ")+")"; toast(CLOUD.err); cloudUI();});
   }catch(e){CLOUD.err="โหลดระบบ Cloud ไม่สำเร็จ (ต้องต่อเน็ต)"; cloudUI();}
 }
 function cloudSignIn(){
   if(!CLOUD.fb){toast(CLOUD.err||"ระบบ Cloud ยังโหลดไม่เสร็จ ลองอีกครั้ง");return;}
-  const {auth,au}=CLOUD.fb;
-  auth.signInWithPopup(au,new auth.GoogleAuthProvider()).catch(e=>toast(e&&e.code==="auth/popup-blocked"?"เบราว์เซอร์บล็อกหน้าต่างล็อกอิน อนุญาตป๊อปอัปแล้วลองใหม่":"ล็อกอินไม่สำเร็จ"));
+  const {auth,au}=CLOUD.fb, prov=new auth.GoogleAuthProvider(); prov.setCustomParameters({prompt:"select_account"});
+  const standalone=window.navigator.standalone===true||matchMedia("(display-mode: standalone)").matches;
+  if(standalone){auth.signInWithRedirect(au,prov).catch(e=>{CLOUD.err="ล็อกอินไม่สำเร็จ ("+(e&&e.code)+")"; toast(CLOUD.err); cloudUI();}); return;}
+  auth.signInWithPopup(au,prov).catch(e=>{
+    const c=e&&e.code||"";
+    if(c==="auth/popup-blocked"||c==="auth/operation-not-supported-in-this-environment"){toast("เปิดหน้าต่างล็อกอินไม่ได้ กำลังเปลี่ยนไปหน้าล็อกอินแทน…"); auth.signInWithRedirect(au,prov).catch(()=>{}); return;}
+    CLOUD.err=c==="auth/popup-closed-by-user"||c==="auth/cancelled-popup-request"?"ปิดหน้าต่างล็อกอินก่อนเสร็จ ลองใหม่อีกครั้ง":"ล็อกอินไม่สำเร็จ ("+(c||"ไม่ทราบสาเหตุ")+")";
+    toast(CLOUD.err); cloudUI();
+  });
 }
 async function cloudSignOut(){ if(CLOUD.fb){await CLOUD.fb.auth.signOut(CLOUD.fb.au); CLOUD.list=null; toast("ออกจากระบบแล้ว ข้อมูลในเครื่องยังอยู่");} }
 function scheduleSync(ms){ if(!CLOUD.user) return; clearTimeout(syncTimer); syncTimer=setTimeout(syncNow,ms===undefined?2500:ms); }
@@ -921,7 +929,7 @@ function cloudPanel(){
   let h=`<h3>☁️ เก็บข้อมูลขึ้น Cloud</h3>`;
   if(!FIREBASE_CONFIG) return h+`<p class="hint" style="margin-top:0">ยังไม่ได้ตั้งค่า Firebase ในหน้านี้</p><div class="row" style="margin-top:10px"><button class="btn ghost" data-act="back">กลับ</button></div>`;
   if(!CLOUD.fb) return h+`<p class="hint" style="margin-top:0">${CLOUD.err||"กำลังโหลดระบบ Cloud…"}</p><div class="row" style="margin-top:10px"><button class="btn ghost" data-act="back">กลับ</button></div>`;
-  if(!CLOUD.user) return h+`<p class="hint" style="margin-top:0">ล็อกอินด้วยบัญชี Google ที่ได้รับสิทธิ์ แล้วโซน ทางเดิน หมุด และรูปจะอัปขึ้น Firebase อัตโนมัติทุกครั้งที่แก้ไข ข้อมูลในเครื่องยังอยู่เหมือนเดิม</p>
+  if(!CLOUD.user) return h+(CLOUD.err?`<p class="hint warn" style="margin-top:0">${esc(CLOUD.err)}</p>`:"")+`<p class="hint" style="margin-top:0">ล็อกอินด้วยบัญชี Google ที่ได้รับสิทธิ์ แล้วโซน ทางเดิน หมุด และรูปจะอัปขึ้น Firebase อัตโนมัติทุกครั้งที่แก้ไข ข้อมูลในเครื่องยังอยู่เหมือนเดิม</p>
     <div class="row" style="margin-top:10px"><button class="btn primary" data-act="signin">ล็อกอินด้วย Google</button><button class="btn ghost" data-act="back">กลับ</button></div>`;
   const st={syncing:`กำลังอัป ${CLOUD.pending} รายการ…`,ok:`อัปครบแล้ว${CLOUD.last?` (${new Date(CLOUD.last).toLocaleTimeString("th-TH",{hour:"2-digit",minute:"2-digit"})})`:""}`,error:CLOUD.err}[CLOUD.state]||"";
   h+=`<p class="hint" style="margin-top:0">ล็อกอินเป็น <b>${esc(CLOUD.user.email||CLOUD.user.displayName||"บัญชี Google")}</b><br>สถานะ: ${esc(st)}${project.cloudId?`<br>รหัสงานบน Cloud: ${esc(project.cloudId)}`:""}</p>
