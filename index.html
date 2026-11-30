@@ -170,6 +170,9 @@ header{position:fixed;left:8px;right:8px;top:calc(8px + env(safe-area-inset-top,
 .app.work .scale{top:calc(56px + env(safe-area-inset-top,0px))}
 .app.work .attr{top:calc(100px + env(safe-area-inset-top,0px))!important}
 .app.work .toast{top:calc(56px + env(safe-area-inset-top,0px))}
+
+html,body{overflow:hidden;overscroll-behavior:none;width:100%;height:100%;position:fixed;inset:0}
+.stage,svg#cv{touch-action:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
 </style>
 </head>
 <body>
@@ -354,7 +357,7 @@ function onPos(pos){
       }
     }
     // จัดมุมมองครั้งแรกครั้งเดียว และไม่ดึงแผนที่กลับถ้าผู้ใช้เพิ่งซูม/เลื่อนเอง
-    if(!rec.fitted){ if(!userNavRecent()) fitTo(); rec.fitted=true; } else if(!userNavRecent()) follow();
+    if(!rec.fitted){ fitTo(); rec.fitted=true; followMode=true; setFollowUI(); } else if(followMode) follow();
     if(!(document.activeElement&&document.activeElement.tagName==="INPUT"&&panel.contains(document.activeElement))) renderPanel();
   }
   render();
@@ -428,7 +431,9 @@ function fitTo(pts){
   vb.y+=(bot-top)/2*vb.h/Math.max(1,st.height); if(visW<1) vb.x+=200*vb.w/Math.max(1,st.width); render();
 }
 function fit(){fitTo();}
-let lastNav=0; const userNavRecent=()=>Date.now()-lastNav<15000;
+let lastNav=0, followMode=false; const userNavRecent=()=>Date.now()-lastNav<15000;
+function setFollowUI(){ $("meBtn").classList.toggle("on",showMe||followMode); }
+function userMoved(){ lastNav=Date.now(); if(followMode){followMode=false; setFollowUI();} }
 function follow(){ if(!me) return; const p=proj(me.lat,me.lng); const m=vb.w*.15;
   if(p.x<vb.x+m||p.x>vb.x+vb.w-m||p.y<vb.y+m||p.y>vb.y+vb.h-m){vb.x=p.x-vb.w/2;vb.y=p.y-vb.h/2;} }
 function c2m(cx,cy){const r=svg.getBoundingClientRect();return {x:vb.x+(cx-r.left)/r.width*vb.w,y:vb.y+(cy-r.top)/r.height*vb.h};}
@@ -569,7 +574,7 @@ window.addEventListener("pointermove",e=>{
   }
   if(!ptr.has(e.pointerId))return;
   const p=ptr.get(e.pointerId),c={x:e.clientX,y:e.clientY},r=svg.getBoundingClientRect();
-  if(ptr.size===1){lastNav=Date.now(); vb.x-=(c.x-p.x)/r.width*vb.w; vb.y-=(c.y-p.y)/r.height*vb.h; moved+=Math.abs(c.x-p.x)+Math.abs(c.y-p.y); render();}
+  if(ptr.size===1){userMoved(); vb.x-=(c.x-p.x)/r.width*vb.w; vb.y-=(c.y-p.y)/r.height*vb.h; moved+=Math.abs(c.x-p.x)+Math.abs(c.y-p.y); render();}
   ptr.set(e.pointerId,c);
   if(ptr.size===2){const d=pd(),[a,b]=[...ptr.values()]; if(pinch)zoom((a.x+b.x)/2,(a.y+b.y)/2,pinch/d); pinch=d; moved=99;}
 });
@@ -588,7 +593,9 @@ function up(e){
 }
 window.addEventListener("pointerup",up); window.addEventListener("pointercancel",up);
 function pd(){const [a,b]=[...ptr.values()];return Math.hypot(a.x-b.x,a.y-b.y);}
-function zoom(cx,cy,k){lastNav=Date.now(); const m=c2m(cx,cy);const nw=Math.min(20000,Math.max(20,vb.w*k));k=nw/vb.w;vb={x:m.x-(m.x-vb.x)*k,y:m.y-(m.y-vb.y)*k,w:vb.w*k,h:vb.h*k};render();}
+function zoom(cx,cy,k){userMoved(); const m=c2m(cx,cy);const nw=Math.min(20000,Math.max(20,vb.w*k));k=nw/vb.w;vb={x:m.x-(m.x-vb.x)*k,y:m.y-(m.y-vb.y)*k,w:vb.w*k,h:vb.h*k};render();}
+stage.addEventListener("touchmove",e=>{if(e.cancelable) e.preventDefault();},{passive:false});
+document.addEventListener("gesturestart",e=>e.preventDefault());
 svg.addEventListener("wheel",e=>{e.preventDefault();zoom(e.clientX,e.clientY,e.deltaY>0?1.15:1/1.15);},{passive:false});
 function tap(e){
   if(mode==="draw"){const m=c2m(e.clientX,e.clientY),ll=unproj(m.x,m.y); if(!project.origin)project.origin={...origin()}; draft.coords.push([+ll.lat.toFixed(7),+ll.lng.toFixed(7)]); render(); renderPanel(); return;}
@@ -605,7 +612,9 @@ $("zinBtn").onclick=()=>zoomCenter(1/1.6);
 $("zoutBtn").onclick=()=>zoomCenter(1.6);
 $("bigBtn").onclick=()=>{const on=!document.querySelector(".app").classList.contains("big"); document.querySelector(".app").classList.toggle("big",on); $("bigBtn").classList.toggle("on",on); $("bigBtn").setAttribute("aria-pressed",on); try{localStorage.setItem("zone-mapper-big",on?"1":"");}catch(e){} requestAnimationFrame(()=>{sizeVB(); render();});};
 try{if(localStorage.getItem("zone-mapper-big")){document.querySelector(".app").classList.add("big"); $("bigBtn").classList.add("on"); $("bigBtn").setAttribute("aria-pressed","true");}}catch(e){}
-$("meBtn").onclick=()=>{showMe=!showMe; $("meBtn").classList.toggle("on",showMe); if(showMe){if(ensureGPS())toast("กำลังหาตำแหน่งของคุณ…");}else if(mode==="idle"&&!demo)stopGPS(); render();};
+$("meBtn").onclick=()=>{
+  if(["rec","pin","draw","bounds","edit"].includes(mode)&&me){followMode=true; const p=proj(me.lat,me.lng); vb.x=p.x-vb.w/2; vb.y=p.y-vb.h/2; setFollowUI(); render(); toast("แผนที่ตามตำแหน่งคุณ เลื่อนแผนที่เมื่อไหร่จะหยุดตาม"); return;}
+  showMe=!showMe; $("meBtn").classList.toggle("on",showMe); if(showMe){if(ensureGPS())toast("กำลังหาตำแหน่งของคุณ…");}else if(mode==="idle"&&!demo)stopGPS(); render();};
 
 /* ===================== แผงควบคุม ===================== */
 const panel=$("panel");
@@ -955,7 +964,7 @@ function applyType(f,t){
   const auto=/^โซน \d+$/.test(f.name)||zoneTypes().some(x=>x[1]===f.name);
   f.category=t[0]; f.color=t[2]; f.icon=t[3]; if(auto) f.name=t[1];
 }
-function endRec(){stopDemo(); clearRecDraft(); rec=null; mode="idle"; keepAwake(false); if(!showMe)stopGPS();}
+function endRec(){stopDemo(); clearRecDraft(); followMode=false; setFollowUI(); rec=null; mode="idle"; keepAwake(false); if(!showMe)stopGPS();}
 
 $("pname").addEventListener("input",e=>{project.name=e.target.value.slice(0,80); persist();});
 $("projBtn").onclick=()=>{
