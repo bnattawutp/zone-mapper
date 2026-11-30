@@ -43,9 +43,14 @@ header{display:flex;align-items:center;gap:10px;padding:10px 14px}
 svg#cv{width:100%;height:100%;display:block;user-select:none;-webkit-user-select:none}
 .stage.drawing svg{cursor:crosshair}
 .overlay{position:absolute;pointer-events:none;font-size:.78rem;color:var(--muted)}
-.scale{left:12px;bottom:12px;display:flex;flex-direction:column;gap:3px}
+.scale{left:12px;bottom:12px;display:flex;flex-direction:column;gap:3px;background:color-mix(in srgb,var(--surface) 80%,transparent);padding:4px 6px;border-radius:6px;color:var(--ink)}
 .scale .bar{height:6px;border:2px solid var(--ink);border-top:none;width:80px}
 .north{right:12px;top:12px;width:34px;height:34px;border-radius:50%;background:var(--surface);display:grid;place-items:center;font-weight:600;color:var(--ink);box-shadow:var(--shadow)}
+.basesel{position:absolute;left:12px;top:12px;display:flex;background:var(--surface);border-radius:12px;padding:3px;box-shadow:var(--shadow)}
+.basesel button{border:none;background:transparent;color:var(--ink);padding:8px 11px;border-radius:9px;font:500 .82rem "IBM Plex Sans Thai",system-ui,sans-serif;cursor:pointer;min-height:36px}
+.basesel button[aria-pressed="true"]{background:var(--accent);color:var(--accent-ink)}
+.attr{left:12px;top:60px;font-size:.66rem;background:color-mix(in srgb,var(--surface) 80%,transparent);padding:2px 6px;border-radius:6px}
+.attr:empty{display:none}
 .maptools{position:absolute;right:12px;bottom:12px;display:flex;flex-direction:column;gap:8px}
 .mt{width:44px;height:44px;border-radius:50%;border:none;background:var(--surface);color:var(--ink);box-shadow:var(--shadow);font-size:18px;cursor:pointer;display:grid;place-items:center}
 .mt.on{background:var(--accent);color:var(--accent-ink)}
@@ -120,7 +125,9 @@ input.t{width:100%;border:1.5px solid var(--line);background:var(--sunk);color:v
   </header>
 
   <div class="stage" id="stage">
-    <svg id="cv" role="img" aria-label="ผังโซนที่บันทึก"></svg>
+    <svg id="cv" role="img" aria-label="ผังโซนที่บันทึก"><g id="basePrev"></g><g id="baseCur"></g><g id="fg"></g></svg>
+    <div class="basesel" role="group" aria-label="พื้นหลังแผนที่"><button data-b="grid">ตาราง</button><button data-b="street">ถนน</button><button data-b="sat">ดาวเทียม</button></div>
+    <div class="overlay attr" id="attr"></div>
     <div class="empty" id="empty"><div><strong>ยังไม่มีโซน</strong>กด “เดินหรือขับรอบโซน” แล้วเดินรอบขอบเขตจริง ระบบจะวาดโซนจาก GPS ให้</div></div>
     <div class="overlay north" aria-hidden="true">N</div>
     <div class="overlay scale"><div class="bar" id="scaleBar"></div><div id="scaleTxt"></div></div>
@@ -330,14 +337,54 @@ function c2m(cx,cy){const r=svg.getBoundingClientRect();return {x:vb.x+(cx-r.lef
 window.addEventListener("resize",()=>{sizeVB();render();});
 
 /* ===================== วาด SVG ===================== */
+/* ===================== พื้นหลังแผนที่ (ภาพ tile แบบ Web Mercator วางในพิกัดเมตรของเรา) ===================== */
+const BASES={
+  grid:{label:"ตาราง"},
+  street:{label:"แผนที่ถนน",max:19,attr:"© OpenStreetMap contributors",url:(z,x,y)=>`https://tile.openstreetmap.org/${z}/${x}/${y}.png`},
+  sat:{label:"ภาพดาวเทียม",max:19,attr:"Imagery © Esri, Maxar, Earthstar Geographics",url:(z,x,y)=>`https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/${z}/${y}/${x}`}
+};
+let base=(()=>{try{const b=localStorage.getItem("zone-mapper-base");return BASES[b]?b:"grid";}catch(e){return "grid";}})();
+const fg=$("fg"), baseCur=$("baseCur"), basePrev=$("basePrev");
+let baseSig="", baseZ=null, tileSet=new Set();
+const lng2x=(l,z)=>(l+180)/360*2**z;
+const lat2y=(la,z)=>{const r=la*Math.PI/180;return (1-Math.log(Math.tan(r)+1/Math.cos(r))/Math.PI)/2*2**z;};
+const x2lng=(x,z)=>x/2**z*360-180;
+const y2lat=(y,z)=>180/Math.PI*Math.atan(Math.sinh(Math.PI-2*Math.PI*y/2**z));
+function renderBase(u){
+  const B=BASES[base], o=origin(), sig=base+"|"+o.lat+","+o.lng;
+  if(sig!==baseSig){baseCur.innerHTML="";basePrev.innerHTML="";tileSet.clear();baseZ=null;baseSig=sig;$("attr").textContent=B.attr||"";}
+  if(!B.url) return;
+  const dpr=Math.min(window.devicePixelRatio||1,2);
+  let z=Math.max(3,Math.min(B.max,Math.round(Math.log2(40075016*Math.cos(o.lat*Math.PI/180)/(256*u/dpr)))));
+  const a=unproj(vb.x,vb.y), b=unproj(vb.x+vb.w,vb.y+vb.h); let x0,x1,y0,y1;
+  for(;;){x0=Math.floor(lng2x(a.lng,z));x1=Math.floor(lng2x(b.lng,z));y0=Math.floor(lat2y(a.lat,z));y1=Math.floor(lat2y(b.lat,z)); if((x1-x0+1)*(y1-y0+1)<=80||z<=3)break; z--;}
+  if(z!==baseZ){basePrev.innerHTML=baseCur.innerHTML; baseCur.innerHTML=""; tileSet.clear(); baseZ=z;}
+  if(tileSet.size>240){baseCur.innerHTML=""; tileSet.clear();}
+  let h="";
+  for(let x=x0;x<=x1;x++) for(let y=y0;y<=y1;y++){
+    const k=z+"/"+x+"/"+y; if(tileSet.has(k)) continue; tileSet.add(k);
+    const nw=proj(y2lat(y,z),x2lng(x,z)), se=proj(y2lat(y+1,z),x2lng(x+1,z)), pad=(se.x-nw.x)*.004;
+    h+=`<image href="${B.url(z,x,y)}" x="${nw.x-pad}" y="${nw.y-pad}" width="${se.x-nw.x+2*pad}" height="${se.y-nw.y+2*pad}" preserveAspectRatio="none"/>`;
+  }
+  if(h) baseCur.insertAdjacentHTML("beforeend",h);
+}
+function setBase(b){
+  base=b; try{localStorage.setItem("zone-mapper-base",b);}catch(e){}
+  document.querySelectorAll(".basesel button").forEach(x=>x.setAttribute("aria-pressed",x.dataset.b===b));
+  if(b!=="grid"&&!project.origin&&!project.features.length&&!me) toast("แสดงแผนที่รอบสวน อบจ.เชียงใหม่ กด ◎ เพื่อไปที่ตำแหน่งของคุณ");
+  render();
+}
+document.querySelectorAll(".basesel button").forEach(x=>x.onclick=()=>setBase(x.dataset.b));
+document.querySelectorAll(".basesel button").forEach(x=>x.setAttribute("aria-pressed",x.dataset.b===base));
+
 function niceStep(w){const t=w/6;const s=[1,2,5,10,20,50,100,200,500,1000,2000,5000];return s.find(v=>v>=t)||5000;}
 function render(){
   svg.setAttribute("viewBox",`${vb.x} ${vb.y} ${vb.w} ${vb.h}`);
   const sw0=svg.getBoundingClientRect().width; const u=sw0?vb.w/sw0:1; // เมตรต่อพิกเซล
-  const step=niceStep(vb.w); let g="";
+  const step=niceStep(vb.w); let g=""; renderBase(u);
   const gx0=Math.floor(vb.x/step)*step, gy0=Math.floor(vb.y/step)*step;
-  for(let x=gx0;x<=vb.x+vb.w;x+=step) g+=`<line x1="${x}" y1="${vb.y}" x2="${x}" y2="${vb.y+vb.h}" stroke="var(--grid)" stroke-width="${u}"/>`;
-  for(let y=gy0;y<=vb.y+vb.h;y+=step) g+=`<line x1="${vb.x}" y1="${y}" x2="${vb.x+vb.w}" y2="${y}" stroke="var(--grid)" stroke-width="${u}"/>`;
+  if(base==="grid") for(let x=gx0;x<=vb.x+vb.w;x+=step) g+=`<line x1="${x}" y1="${vb.y}" x2="${x}" y2="${vb.y+vb.h}" stroke="var(--grid)" stroke-width="${u}"/>`;
+  if(base==="grid") for(let y=gy0;y<=vb.y+vb.h;y+=step) g+=`<line x1="${vb.x}" y1="${y}" x2="${vb.x+vb.w}" y2="${y}" stroke="var(--grid)" stroke-width="${u}"/>`;
   let s=g;
   const pts=c=>c.map(p=>{const q=proj(p[0],p[1]);return `${q.x.toFixed(2)},${q.y.toFixed(2)}`;}).join(" ");
   project.features.forEach(f=>{
@@ -348,16 +395,26 @@ function render(){
       s+=`<polyline data-f="${f.id}" points="${pts(f.coords)}" fill="none" stroke="${f.color}" stroke-width="${(sel?7:5)*u}" stroke-linecap="round" stroke-linejoin="round"/>`;
     }
   });
+  // ป้ายชื่อ: วางโซนก่อน แล้วหาที่ว่างให้ชื่อหมุด (บน ล่าง ขวา ซ้าย) ไม่ให้ทับกัน
+  const boxes=[], hit=b=>boxes.some(o=>b.x0<o.x1&&b.x1>o.x0&&b.y0<o.y1&&b.y1>o.y0);
+  const tw=(t,fs)=>[...t].filter(ch=>!/[\u0E31\u0E34-\u0E3A\u0E47-\u0E4E]/.test(ch)).length*fs*.58;
+  const pins=project.features.filter(f=>f.kind==="pin").map(f=>{const q=proj(f.coords[0][0],f.coords[0][1]),r=(f.icon?13:9)*u;boxes.push({x0:q.x-r,x1:q.x+r,y0:q.y-r,y1:q.y+r});return {f,q,r};});
   project.features.forEach(f=>{
     if(f.kind==="zone"&&f.coords.length>2){
       let cx=0,cy=0; f.coords.forEach(c=>{const q=proj(c[0],c[1]);cx+=q.x;cy+=q.y;}); cx/=f.coords.length; cy/=f.coords.length;
-      s+=`<text x="${cx}" y="${cy}" text-anchor="middle" dominant-baseline="middle" font-size="${13*u}" font-weight="600" fill="var(--ink)" paint-order="stroke" stroke="var(--paper)" stroke-width="${4*u}">${f.icon?esc(f.icon)+" ":""}${esc(f.name)}</text>`;
+      const t=(f.icon?f.icon+" ":"")+f.name, w=tw(t,13*u)+6*u, h=16*u; boxes.push({x0:cx-w/2,x1:cx+w/2,y0:cy-h/2,y1:cy+h/2});
+      s+=`<text x="${cx}" y="${cy}" text-anchor="middle" dominant-baseline="middle" font-size="${13*u}" font-weight="600" fill="var(--ink)" paint-order="stroke" stroke="var(--paper)" stroke-width="${4*u}">${esc(t)}</text>`;
     }
-    if(f.kind==="pin"){
-      const q=proj(f.coords[0][0],f.coords[0][1]), r=(f.icon?13:9)*u;
-      s+=`<g data-f="${f.id}"><circle cx="${q.x}" cy="${q.y}" r="${r}" fill="${f.icon?"var(--surface)":f.color}" stroke="${f.icon?f.color:"var(--paper)"}" stroke-width="${3*u}"/>${f.icon?`<text x="${q.x}" y="${q.y}" text-anchor="middle" dominant-baseline="central" font-size="${14*u}">${esc(f.icon)}</text>`:""}
-          <text x="${q.x}" y="${q.y-r-5*u}" text-anchor="middle" font-size="${12*u}" font-weight="600" fill="var(--ink)" paint-order="stroke" stroke="var(--paper)" stroke-width="${4*u}">${esc(f.name)}</text></g>`;
-    }
+  });
+  pins.forEach(({f,q,r})=>{
+    s+=`<g data-f="${f.id}"><circle cx="${q.x}" cy="${q.y}" r="${r}" fill="${f.icon?"var(--surface)":f.color}" stroke="${f.icon?f.color:"var(--paper)"}" stroke-width="${3*u}"/>${f.icon?`<text x="${q.x}" y="${q.y}" text-anchor="middle" dominant-baseline="central" font-size="${14*u}">${esc(f.icon)}</text>`:""}</g>`;
+  });
+  pins.forEach(({f,q,r})=>{
+    const fs=12*u, w=tw(f.name,fs)+4*u, h=15*u, g=5*u;
+    const c=[[q.x,q.y-r-g-h/2,"middle"],[q.x,q.y+r+g+h/2,"middle"],[q.x+r+g,q.y,"start"],[q.x-r-g,q.y,"end"]];
+    const box=([x,y,a])=>{const x0=a==="middle"?x-w/2:a==="start"?x:x-w;return {x0,x1:x0+w,y0:y-h/2,y1:y+h/2};};
+    const pick=c.find(k=>!hit(box(k)))||(f.id===selected?c[0]:null); if(!pick) return; boxes.push(box(pick));
+    s+=`<text data-f="${f.id}" x="${pick[0]}" y="${pick[1]}" text-anchor="${pick[2]}" dominant-baseline="middle" font-size="${fs}" font-weight="600" fill="var(--ink)" paint-order="stroke" stroke="var(--paper)" stroke-width="${4*u}">${esc(f.name)}</text>`;
   });
   // จุดแก้ไขของโซนที่เลือก
   if(mode==="edit"&&selected){
@@ -378,7 +435,7 @@ function render(){
     s+=`<circle cx="${q.x}" cy="${q.y}" r="${Math.max(me.acc||5,3)}" fill="rgba(29,111,216,.15)" stroke="rgba(29,111,216,.45)" stroke-width="${1.5*u}"/>
         <circle cx="${q.x}" cy="${q.y}" r="${8*u}" fill="#1d6fd8" stroke="#fff" stroke-width="${3*u}"/>`;
   }
-  svg.innerHTML=s;
+  fg.innerHTML=s;
   $("empty").style.display=(project.features.length||rec||draft)?"none":"grid";
   const px=step/u; $("scaleBar").style.width=px+"px"; $("scaleTxt").textContent=fmtM(step);
 }
