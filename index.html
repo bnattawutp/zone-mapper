@@ -616,6 +616,8 @@ function renderPanel(){
         <button class="btn ghost" data-act="back">กลับ</button>
       </div>
       <div class="row" style="margin-top:10px"><button class="btn" data-act="importPick">นำเข้า GeoJSON หรือ .zip (เพิ่มต่อจากของเดิม)</button><button class="btn" data-act="pastePick">วาง GeoJSON ที่คัดลอกมา</button></div>
+      ${dupCount()?`<div class="row" style="margin-top:10px"><button class="btn rec" data-act="dedupe">ลบรายการซ้ำ (${dupCount()} รายการ)</button></div>`:""}
+      ${lastImportErr?`<p class="hint warn">นำเข้าครั้งล่าสุดไม่สำเร็จ: ${esc(lastImportErr)}</p>`:""}
       ${presets.length?`<label class="f">ข้อมูลที่เตรียมไว้บนเว็บ</label><div class="row">${presets.map(p=>`<button class="btn" data-act="presetImport" data-file="${esc(p.file)}">⬇︎ ${esc(p.label)}</button>`).join("")}</div>`:""}
       ${pasteOpen?`<label class="f" for="pasteBox">กดค้างในช่องแล้วเลือก “วาง”</label><textarea class="t" id="pasteBox" rows="5" style="font:12px/1.4 ui-monospace,monospace" placeholder='{"type":"FeatureCollection", ...}'></textarea>
       <div class="row" style="margin-top:8px"><button class="btn primary" data-act="pasteGo">นำเข้าข้อความนี้</button></div>`:""}
@@ -663,6 +665,14 @@ panel.addEventListener("click",async e=>{
   }
   else if(a==="importPick"){$("importFile").click(); return;}
   else if(a==="openImport"){mode="export";}
+  else if(a==="dedupe"){
+    const n=dupCount(); if(!n) return;
+    if(b.dataset.confirm!=="1"){b.dataset.confirm="1"; b.textContent=`แตะอีกครั้งเพื่อลบ ${n} รายการที่ซ้ำ`; return;}
+    const seen=new Set(), keep=[], gone=[];
+    project.features.forEach(f=>{const k=dupKey(f); if(seen.has(k)) gone.push(f); else {seen.add(k); keep.push(f);}});
+    undoBuf={msg:`ลบรายการซ้ำ ${gone.length} รายการแล้ว`,kind:"all",project:JSON.parse(JSON.stringify(project))};
+    project.features=keep; selected=null; mode="idle"; persist();
+  }
   else if(a==="presetImport"){
     const f=b.dataset.file; if(!/^[\w.\-]+\.(geo)?json$/.test(f)) return;
     if(b.dataset.confirm!=="1"){b.dataset.confirm="1"; b.textContent="แตะอีกครั้งเพื่อนำเข้า (เพิ่มต่อจากของเดิม)"; return;}
@@ -887,6 +897,7 @@ async function photoForCloud(blob){
 async function syncNow(){
   if(!CLOUD.user||!CLOUD.fb) return;
   if(CLOUD.busy){CLOUD.queued=true;return;}
+  if(!project.cloudId&&!project.features.length){CLOUD.state="ok"; cloudUI(); return;}
   CLOUD.busy=true; CLOUD.err="";
   const {fs,db}=CLOUD.fb, uidv=CLOUD.user.uid;
   try{
@@ -921,7 +932,7 @@ window.addEventListener("online",()=>scheduleSync(1000));
 async function cloudList(){
   const {fs,db}=CLOUD.fb;
   try{const snap=await fs.getDocs(fs.query(fs.collection(db,"projects"),fs.where("owner","==",CLOUD.user.uid)));
-    CLOUD.list=snap.docs.map(d=>({id:d.id,...d.data()})).sort((a,b)=>((b.updated&&b.updated.seconds)||0)-((a.updated&&a.updated.seconds)||0));
+    CLOUD.list=snap.docs.map(d=>({id:d.id,...d.data()})).filter(p=>(p.count||0)>0||p.id===project.cloudId).sort((a,b)=>((b.updated&&b.updated.seconds)||0)-((a.updated&&a.updated.seconds)||0));
   }catch(e){toast("โหลดรายการงานไม่สำเร็จ");}
 }
 async function cloudOpen(pid){
@@ -1041,6 +1052,7 @@ async function download(){
 
 /* ===================== นำเข้า ===================== */
 $("importFile").addEventListener("change",e=>{const file=e.target.files[0]; e.target.value=""; if(file) importFromFile(file);});
+function readText(file){return file.text?file.text():new Promise((res,rej)=>{const fr=new FileReader();fr.onload=()=>res(fr.result);fr.onerror=()=>rej(fr.error);fr.readAsText(file);});}
 async function importFromFile(file){
   try{
     let gj; const photoMap={}; let np=0;
@@ -1049,13 +1061,13 @@ async function importFromFile(file){
       const gf=all.find(x=>/\.(geo)?json$/i.test(x.name)); if(!gf) throw new Error("no geojson");
       gj=JSON.parse(await gf.async("string"));
       for(const x of all) if(/^photos\/[^/]+\.(jpe?g|png|webp)$/i.test(x.name)){const id="ph-"+uid(); await PDB.put(id,new Blob([await x.async("arraybuffer")],{type:"image/jpeg"})); photoMap[x.name]=id; np++;}
-    }else gj=JSON.parse(await file.text());
+    }else gj=JSON.parse(await readText(file));
     const list=gj.type==="FeatureCollection"?gj.features:[gj]; let n=0;
     (list||[]).forEach(ft=>{
       const g=ft&&ft.geometry, pr=(ft&&ft.properties)||{}; if(!g) return;
       const ll=c=>[+(+c[1]).toFixed(7),+(+c[0]).toFixed(7)];
       let kind,coords;
-      if(g.type==="Polygon"){kind="zone";coords=g.coordinates[0].map(ll);if(coords.length>3&&coords[0][0]===coords.at(-1)[0]&&coords[0][1]===coords.at(-1)[1])coords.pop();}
+      if(g.type==="Polygon"){kind="zone";coords=g.coordinates[0].map(ll);if(coords.length>3&&coords[0][0]===coords[coords.length-1][0]&&coords[0][1]===coords[coords.length-1][1])coords.pop();}
       else if(g.type==="LineString"){kind="path";coords=g.coordinates.map(ll);}
       else if(g.type==="Point"){kind="pin";coords=[ll(g.coordinates)];}
       else return;
@@ -1075,8 +1087,11 @@ async function importFromFile(file){
     if(!n){toast("ไม่พบโซน ทางเดิน หรือหมุดในไฟล์นี้");return;}
     if(gj.name&&project.name==="งานใหม่"){project.name=String(gj.name).slice(0,80);$("pname").value=project.name;}
     mode="idle"; persist(); render(); renderPanel(); fit(); toast(`นำเข้า ${n} รายการแล้ว${np?` พร้อมรูป ${np} รูป`:""}`);
-  }catch(err){toast("อ่านไฟล์ไม่ได้ ต้องเป็นไฟล์ GeoJSON หรือ .zip ที่ส่งออกจากแอปนี้");}
+  }catch(err){const m=String(err&&(err.message||err.name)||err).slice(0,80); toast("อ่านไฟล์ไม่ได้: "+m); try{console.error(err);}catch(e){} lastImportErr=m; if(mode==="export") renderPanel();}
 }
+let lastImportErr="";
+const dupKey=f=>f.kind+"|"+f.name+"|"+JSON.stringify(f.coords);
+function dupCount(){const seen=new Set(); let n=0; project.features.forEach(f=>{const k=dupKey(f); if(seen.has(k)) n++; else seen.add(k);}); return n;}
 let pasteOpen=false, presets=[];
 fetch("/data/index.json").then(r=>r.ok?r.json():[]).then(j=>{presets=(Array.isArray(j)?j:[]).filter(x=>x&&typeof x.file==="string"&&typeof x.label==="string"); if(mode==="export") renderPanel();}).catch(()=>{});
 
