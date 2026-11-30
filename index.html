@@ -504,6 +504,8 @@ function nextName(kind){const n=project.features.filter(f=>f.kind===kind).length
 function renderPanel(){
   let h="";
   if(mode==="idle"){
+    if(/github\.io$/.test(location.hostname)) h+=`<div class="resume"><b>แอปย้ายไปที่ eventmap-babbd.web.app แล้ว</b><br>ข้อมูลในลิงก์นี้ไม่ย้ายตามไปเอง: กด “ส่งออก → บันทึก .zip พร้อมรูป” แล้วเปิดลิงก์ใหม่ กด “ส่งออก → นำเข้า” เลือกไฟล์นั้น
+      <div class="row" style="margin-top:8px"><a class="btn rec" style="text-align:center;text-decoration:none" href="https://eventmap-babbd.web.app/">เปิดลิงก์ใหม่</a></div></div>`;
     if(undoBuf) h+=`<div class="undo"><span>${esc(undoBuf.msg)}</span><button class="btn" data-act="restore">↶ เอากลับ</button></div>`;
     if(pendingRec) h+=`<div class="resume"><b>มีเส้นที่บันทึกค้างไว้ ${pendingRec.points.length} จุด (${fmtM(pendingRec.dist||0)})</b>
       <div class="row" style="margin-top:8px"><button class="btn rec" data-act="resumeRec">▶︎ บันทึกต่อ</button><button class="btn ghost warn" data-act="discardRec">ทิ้ง</button></div></div>`;
@@ -814,7 +816,7 @@ function loadJSZip(){
    ทำงานแบบเก็บในเครื่องก่อน แล้วอัปขึ้น Cloud ตามหลังทุกครั้งที่แก้ไข (ออฟไลน์ก็ใช้ได้ ต่อเน็ตแล้วค่อยอัป) */
 const FIREBASE_CONFIG={ // โปรเจกต์ Firebase "zone-mapper" (ค่าสาธารณะ สิทธิ์เขียนคุมด้วย Security Rules)
   apiKey:"AIzaSyAZfxkzzEE6Q_9Aaf5sL4dimyqylSuoBLI",
-  authDomain:"eventmap-babbd.firebaseapp.com",
+  authDomain:/(^|\.)eventmap-babbd\.(web\.app|firebaseapp\.com)$/.test(location.hostname)?location.hostname:"eventmap-babbd.firebaseapp.com", // โดเมนเดียวกับหน้าเว็บ เพื่อให้ Safari ล็อกอินได้
   projectId:"eventmap-babbd",
   storageBucket:"eventmap-babbd.firebasestorage.app",
   messagingSenderId:"179049069439",
