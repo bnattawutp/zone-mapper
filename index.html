@@ -1078,6 +1078,12 @@ $("pname").value=project.name;
 sizeVB(); render(); renderPanel();
 cloudInit();
 initStore().then(()=>{$("pname").value=project.name; renderPanel(); fit();
+  // ?import=/data/xxx.geojson : นำเข้าไฟล์จากเว็บเดียวกัน (เฉพาะ path ในเว็บนี้) แล้วลบพารามิเตอร์ออกจากลิงก์
+  const imp=new URLSearchParams(location.search).get("import");
+  if(imp&&/^\/data\/[\w.\-]+\.(geo)?json$/.test(imp)){
+    history.replaceState(null,"",location.pathname);
+    fetch(imp).then(r=>{if(!r.ok)throw 0;return r.blob();}).then(b=>importFromFile(new File([b],imp.split("/").pop(),{type:"application/geo+json"}))).catch(()=>toast("โหลดไฟล์จากลิงก์ไม่สำเร็จ"));
+  }
   // ล้างรูปที่ไม่มีหมุดไหนใช้แล้ว (เฉพาะตอนมีข้อมูลอยู่ เพื่อไม่ลบรูปถ้าโหลดข้อมูลไม่ขึ้น)
   if(project.features.length) PDB.keys().then(ks=>{const used=new Set(project.features.flatMap(f=>f.photos||[])); ks.forEach(k=>{if(!used.has(k)) PDB.del(k);});}).catch(()=>{});
 });
