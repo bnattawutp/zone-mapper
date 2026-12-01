@@ -818,7 +818,7 @@ function renderPanel(){
   const lp=$("lpName"); if(lp) lp.oninput=()=>{const f=project.features.find(x=>x.id===lastPin); if(f){f.name=lp.value.slice(0,60)||"ไม่มีชื่อ"; render(); persist();}};
   lp&&lp.addEventListener("keydown",e=>{if(e.key==="Enter")lp.blur();});
   fillThumbs();
-  panel.querySelectorAll("[data-k]").forEach(inp=>inp.oninput=()=>{project.info=project.info||{}; project.info[inp.dataset.k]=inp.value.slice(0,600); persist();});
+  panel.querySelectorAll("[data-k]").forEach(inp=>{const set=()=>{project.info=project.info||{}; if(project.info[inp.dataset.k]===inp.value.slice(0,600)) return; project.info[inp.dataset.k]=inp.value.slice(0,600); persist(); if(inp.tagName==="SELECT") toast("บันทึกแล้ว"+(CLOUD.user?" กำลังอัปขึ้น Cloud":" (ยังไม่ได้ล็อกอิน Cloud)"));}; inp.oninput=set; inp.onchange=set;});
   panel.querySelectorAll("[data-sk]").forEach(inp=>inp.oninput=()=>{const r=project.info.schedule[+inp.dataset.si]; if(r){r[inp.dataset.sk]=inp.value.slice(0,120); persist();}});
   if(mode==="qr"&&$("qrBox")) drawQR($("qrBox"));
   const fv=$("fvis"); if(fv) fv.onchange=()=>{const f=project.features.find(x=>x.id===selected); if(f){if(fv.value) f.vis=fv.value; else delete f.vis; persist(); toast("บันทึกการแสดงผลแล้ว");}};
