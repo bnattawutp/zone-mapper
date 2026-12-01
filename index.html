@@ -1164,7 +1164,12 @@ async function cloudInit(){
     const [app,auth,fs]=await Promise.all([import(B+"firebase-app.js"),import(B+"firebase-auth.js"),import(B+"firebase-firestore.js")]);
     const a=app.initializeApp(FIREBASE_CONFIG), au=auth.getAuth(a);
     CLOUD.fb={auth,fs,au,db:fs.getFirestore(a)};
-    auth.onAuthStateChanged(au,u=>{CLOUD.user=u; CLOUD.state=u?"ok":"off"; cloudUI(); if(u) scheduleSync(300);});
+    // ลิงก์ ?open=<รหัสงาน> เปิดงานนั้นจาก Cloud ทันทีหลังล็อกอิน (ก่อนซิงก์งานที่ค้างในเครื่อง)
+    const OPEN=((new URLSearchParams(location.search).get("open")||"").match(/^p-[a-z0-9]{6,30}$/)||[])[0]||null; let opened=false;
+    auth.onAuthStateChanged(au,async u=>{CLOUD.user=u; CLOUD.state=u?"ok":"off"; cloudUI();
+      if(u&&OPEN&&!opened){opened=true; try{history.replaceState(null,"",location.pathname);}catch(e){} await cloudOpen(OPEN); return;}
+      if(u) scheduleSync(300);});
+    if(OPEN) setTimeout(()=>{if(!CLOUD.user) toast("ล็อกอินที่ปุ่ม ☁️ แล้วระบบจะเปิดงานให้อัตโนมัติ");},2500);
     auth.getRedirectResult(au).catch(e=>{CLOUD.err="ล็อกอินไม่สำเร็จ ("+(e&&e.code||"ไม่ทราบสาเหตุ")+")"; toast(CLOUD.err); cloudUI();});
   }catch(e){CLOUD.err="โหลดระบบ Cloud ไม่สำเร็จ (ต้องต่อเน็ต)"; cloudUI();}
 }
