@@ -255,7 +255,11 @@ const LIB_KEY="zone-mapper-lib";
 function libLoad(){try{return JSON.parse(localStorage.getItem(LIB_KEY))||{};}catch(e){return {};}}
 function libSave(lib){try{localStorage.setItem(LIB_KEY,JSON.stringify(lib));}catch(e){}}
 /* กันข้อมูลซ้ำ: รายการที่มีรหัสเดียวกันเก็บไว้แค่ชิ้นแรก (เคยเกิดป้ายชื่อหมุดซ้อนสองอัน) */
-function dedupeIds(){const seen=new Set(); project.features=project.features.filter(f=>!f||!f.id?!!f:(seen.has(f.id)?false:(seen.add(f.id),true)));}
+function dedupeIds(){const seen=new Set(), same=new Set(); const n0=project.features.length;
+  project.features=project.features.filter(f=>{ if(!f) return false;
+    const k=f.kind+"|"+(f.name||"")+"|"+JSON.stringify(f.coords||[]);
+    if((f.id&&seen.has(f.id))||same.has(k)) return false; if(f.id) seen.add(f.id); same.add(k); return true;});
+  if(project.features.length<n0&&typeof toast==="function") setTimeout(()=>toast(`ลบรายการซ้ำ ${n0-project.features.length} รายการแล้ว`),0);}
 function localSave(){try{
   if(!project.lid) project.lid="L"+Date.now().toString(36)+Math.random().toString(36).slice(2,5);
   dedupeIds(); syncBoundary(); project.updated=Date.now(); const lib=libLoad(); lib[project.lid]=project; libSave(lib);
