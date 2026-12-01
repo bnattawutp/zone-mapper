@@ -755,7 +755,8 @@ function renderPanel(){
   else if(mode==="info"){
     const I=project.info||{}, sc=I.schedule||[];
     h+=`<h3>ℹ️ ข้อมูลงาน (ผู้เข้างานเห็นในแท็บข้อมูลงาน)</h3>
-      <label class="f" for="iDates" style="margin-top:0">วันที่จัดงาน</label><input class="t" id="iDates" data-k="dates" placeholder="เช่น 27 พ.ย. 2569 – 3 ม.ค. 2570" value="${esc(I.dates||"")}">
+      <label class="f" for="iStyle" style="margin-top:0">สไตล์แผนที่ภาพวาด</label><select class="t" id="iStyle" data-k="style"><option value="soft" ${(I.style||"soft")==="soft"?"selected":""}>🖌 ภาพวาดโทนนุ่ม (ต้นสน ทางทราย หมุดหยดน้ำ)</option><option value="cartoon" ${I.style==="cartoon"?"selected":""}>🎨 การ์ตูนสีสด</option></select>
+      <label class="f" for="iDates">วันที่จัดงาน</label><input class="t" id="iDates" data-k="dates" placeholder="เช่น 27 พ.ย. 2569 – 3 ม.ค. 2570" value="${esc(I.dates||"")}">
       <label class="f" for="iHours">เวลาเปิด–ปิด</label><input class="t" id="iHours" data-k="hours" placeholder="เช่น 07:30–23:00 น." value="${esc(I.hours||"")}">
       <label class="f" for="iFee">ค่าเข้าชม</label><input class="t" id="iFee" data-k="fee" placeholder="เช่น เข้าฟรี" value="${esc(I.fee||"")}">
       <label class="f" for="iPlace">สถานที่</label><input class="t" id="iPlace" data-k="place" placeholder="เช่น สวน อบจ.เชียงใหม่" value="${esc(I.place||"")}">
