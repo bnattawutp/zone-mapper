@@ -173,6 +173,7 @@ header{position:fixed;left:8px;right:8px;top:calc(8px + env(safe-area-inset-top,
 
 html,body{overflow:hidden;overscroll-behavior:none;width:100%;height:100%;position:fixed;inset:0}
 .stage,svg#cv{touch-action:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+#pvOv{position:fixed;inset:0;z-index:60;background:#000}#pvOv iframe{position:absolute;inset:0;width:100%;height:100%;border:0}#pvClose{position:absolute;left:10px;top:calc(104px + env(safe-area-inset-top,0px));z-index:2;border:0;border-radius:999px;padding:9px 14px;background:#fff;color:#1f2a37;font:600 .95rem "IBM Plex Sans Thai",system-ui,sans-serif;box-shadow:0 4px 18px rgba(0,0,0,.3)}#pvTip{position:absolute;left:50%;transform:translateX(-50%);top:calc(156px + env(safe-area-inset-top,0px));z-index:2;background:rgba(20,28,40,.88);color:#fff;border-radius:999px;padding:8px 14px;font:500 .85rem "IBM Plex Sans Thai",system-ui,sans-serif;white-space:nowrap;pointer-events:none}
 </style>
 </head>
 <body>
@@ -183,6 +184,7 @@ html,body{overflow:hidden;overscroll-behavior:none;width:100%;height:100%;positi
       <div class="status" id="status">กำลังโหลด…</div>
     </div>
     <button class="iconbtn" id="projBtn" aria-label="งานทั้งหมด">📁</button>
+    <button class="iconbtn" id="viewBtn" aria-label="ดูแบบผู้เข้างาน">👁</button>
     <button class="iconbtn" id="cloudBtn" aria-label="Cloud">☁️</button>
     <button class="iconbtn" id="exportBtn">ส่งออก</button>
   </header>
@@ -1029,6 +1031,33 @@ function newProject(){
   selected=null; undoBuf=null; mode="idle"; localSave(); $("pname").value=project.name; render(); fit(); renderPanel();
   toast("สร้างงานใหม่แล้ว แตะชื่อด้านบนเพื่อแก้ชื่อ"); setTimeout(()=>{$("pname").focus(); $("pname").select();},50);
 }
+/* ===================== ดูแบบผู้เข้างาน (พรีวิวแผนที่ภาพวาด) =====================
+   เปิดแผนที่ผู้เข้างาน (/map/?embed) ซ้อนเต็มจอ ส่งข้อมูลงานในเครื่องให้ทาง postMessage
+   แตะแลนด์มาร์ค → ปุ่ม "กลับด้าน" → ส่งค่ากลับมาเก็บใน feature.face แล้วซิงก์ขึ้น Cloud */
+function previewGJ(){
+  const B=project.bounds;
+  return {type:"FeatureCollection",name:project.name,event:project.info||null,...(B&&isFinite(B.n)?{bbox:[B.w,B.s,B.e,B.n]}:{}),
+    features:project.features.filter(f=>f.coords&&f.coords.length).map(f=>{const c=f.coords.map(q=>[q[1],q[0]]);
+      return {type:"Feature",id:f.id,properties:{name:f.name,kind:f.kind,category:f.category||null,icon:f.icon||null,color:f.color,role:f.role||null,zone_manual:f.zoneId||null,vis:f.vis||null,face:f.face||"",photos:f.photos||[]},
+        geometry:f.kind==="pin"?{type:"Point",coordinates:c[0]}:f.kind==="path"?{type:"LineString",coordinates:c}:{type:"Polygon",coordinates:[c]}};})};
+}
+let pvFrame=null;
+function previewSend(){ if(pvFrame&&pvFrame.contentWindow) pvFrame.contentWindow.postMessage({type:"zm-gj",gj:previewGJ(),pid:project.cloudId||""},location.origin); }
+function openPreview(){
+  if(!project.features.some(f=>f.coords&&f.coords.length)){toast("ยังไม่มีข้อมูลให้ดู ลองปักหมุดหรือวาดโซนก่อน");return;}
+  const ov=document.createElement("div"); ov.id="pvOv";
+  ov.innerHTML=`<iframe title="แผนที่แบบที่ผู้เข้างานเห็น" src="/map/?embed=1"></iframe><button id="pvClose" aria-label="ปิดพรีวิว">✕ กลับไปแก้แผนที่</button><div id="pvTip">แตะแลนด์มาร์ค แล้วกด ⇋ เพื่อกลับด้าน</div>`;
+  document.body.appendChild(ov); pvFrame=ov.querySelector("iframe");
+  $("pvClose").onclick=closePreview; setTimeout(()=>{const t=$("pvTip"); if(t) t.remove();},5000);
+}
+function closePreview(){const ov=$("pvOv"); if(ov) ov.remove(); pvFrame=null; render();}
+window.addEventListener("message",e=>{
+  if(e.origin!==location.origin||!pvFrame||e.source!==pvFrame.contentWindow||!e.data) return;
+  if(e.data.type==="zm-ready") previewSend();
+  else if(e.data.type==="zm-face"){const f=project.features.find(x=>x.id===e.data.fid); if(!f) return;
+    if(e.data.face==="r") f.face="r"; else delete f.face; persist(); toast(e.data.face==="r"?"แลนด์มาร์คหันขวาแล้ว":"แลนด์มาร์คหันซ้ายแล้ว");}
+});
+$("viewBtn").onclick=openPreview;
 $("cloudBtn").onclick=()=>{
   if(mode==="rec"||mode==="draw"){toast("บันทึกหรือยกเลิกโซนที่ทำอยู่ก่อน");return;}
   mode=mode==="cloud"?"idle":"cloud"; selected=null; render(); renderPanel();
@@ -1155,7 +1184,7 @@ async function syncNow(){
   try{
     if(!project.cloudId){project.cloudId="p-"+Date.now().toString(36)+uid().slice(0,4); localSave();}
     const pid=project.cloudId, M=syncMeta(pid);
-    const docs=project.features.map(f=>{const d={kind:f.kind,name:f.name,color:f.color,category:f.category||null,icon:f.icon||null,acc:f.acc||null,photos:f.photos||[],coords:f.coords.map(c=>({lat:c[0],lng:c[1]})),created:f.created||null,role:f.role||null,zoneId:f.zoneId||null,vis:f.vis||null}; return [f.id,d,fnv(JSON.stringify(d))];});
+    const docs=project.features.map(f=>{const d={kind:f.kind,name:f.name,color:f.color,category:f.category||null,icon:f.icon||null,acc:f.acc||null,photos:f.photos||[],coords:f.coords.map(c=>({lat:c[0],lng:c[1]})),created:f.created||null,role:f.role||null,zoneId:f.zoneId||null,vis:f.vis||null,face:f.face||null}; return [f.id,d,fnv(JSON.stringify(d))];});
     const used=project.features.flatMap(f=>(f.photos||[]).map(ph=>[ph,f.id]));
     const gone=Object.keys(M.f).filter(id=>!project.features.some(f=>f.id===id)), goneP=Object.keys(M.ph).filter(ph=>!used.some(u=>u[0]===ph));
     CLOUD.pending=docs.filter(d=>M.f[d[0]]!==d[2]).length+used.filter(u=>!M.ph[u[0]]).length+gone.length+goneP.length;
@@ -1196,7 +1225,7 @@ async function cloudOpen(pid){
     const P=pd.data(), M={p:"",f:{},ph:{}};
     for(const d of psn.docs){const blob=await (await fetch(d.data().data)).blob(); await PDB.put(d.id,blob); M.ph[d.id]=1;}
     const features=fsn.docs.map(d=>{const x=d.data(); const f={id:d.id,kind:x.kind,name:x.name,color:x.color,coords:(x.coords||[]).map(c=>[c.lat,c.lng]),created:x.created||Date.now()};
-      if(x.category)f.category=x.category; if(x.icon)f.icon=x.icon; if(x.acc)f.acc=x.acc; if(x.photos&&x.photos.length)f.photos=x.photos; if(x.role)f.role=x.role; if(x.zoneId)f.zoneId=x.zoneId; if(x.vis)f.vis=x.vis; return f;}).sort((a,b)=>(a.created||0)-(b.created||0));
+      if(x.category)f.category=x.category; if(x.icon)f.icon=x.icon; if(x.acc)f.acc=x.acc; if(x.photos&&x.photos.length)f.photos=x.photos; if(x.role)f.role=x.role; if(x.zoneId)f.zoneId=x.zoneId; if(x.vis)f.vis=x.vis; if(x.face)f.face=x.face; return f;}).sort((a,b)=>(a.created||0)-(b.created||0));
     localSave(); const existing=Object.values(libLoad()).find(x=>x.cloudId===pid);
     project={name:P.name||"งานจาก Cloud",origin:P.origin||null,types:P.types||[],features,cloudId:pid,lid:existing?existing.lid:undefined};
     if(P.bounds&&isFinite(P.bounds.n)) project.bounds=P.bounds; if(P.info) project.info=P.info; undoBuf=null;
