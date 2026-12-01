@@ -511,9 +511,9 @@ function render(){
     if(isBoundary(f)&&f.coords.length>2){
       s+=`<polygon data-f="${f.id}" points="${pts(f.coords)}" fill="transparent" stroke="var(--gold)" stroke-width="${(sel?6:4.5)*u}" stroke-dasharray="${12*u} ${7*u}" stroke-linejoin="round"/>`;
     }else if(f.kind==="zone"&&f.coords.length>2){
-      s+=`<polygon data-f="${f.id}" points="${pts(f.curve?smoothLL(f.coords,true):f.coords)}" fill="${f.color}" fill-opacity="${sel?.45:.3}" stroke="${f.color}" stroke-width="${sw}" stroke-linejoin="round"/>`;
+      s+=`<polygon data-f="${f.id}" points="${pts(shapeLL(f,true))}" fill="${f.color}" fill-opacity="${sel?.45:.3}" stroke="${f.color}" stroke-width="${sw}" stroke-linejoin="round"/>`;
     }else if(f.kind==="path"){
-      s+=`<polyline data-f="${f.id}" points="${pts(f.curve?smoothLL(f.coords,false):f.coords)}" fill="none" stroke="${f.color}" stroke-width="${(sel?7:5)*u}" stroke-linecap="round" stroke-linejoin="round"/>`;
+      s+=`<polyline data-f="${f.id}" points="${pts(shapeLL(f,false))}" fill="none" stroke="${f.color}" stroke-width="${(sel?7:5)*u}" stroke-linecap="round" stroke-linejoin="round"/>`;
     }
   });
   // ป้ายชื่อ: วางโซนก่อน แล้วหาที่ว่างให้ชื่อหมุด (บน ล่าง ขวา ซ้าย) ไม่ให้ทับกัน
@@ -540,13 +540,15 @@ function render(){
   // จุดแก้ไขของโซนที่เลือก
   if(mode==="edit"&&selected){
     const f=project.features.find(x=>x.id===selected);
+    if(f&&f.kind!=="pin"&&Array.isArray(f.hnd)) s+=handlesSVG(f,u,true);
     if(f&&f.kind!=="pin") f.coords.forEach((c,i)=>{const q=proj(c[0],c[1]);s+=`<circle data-v="${i}" cx="${q.x}" cy="${q.y}" r="${(i===editV?12:9)*u}" fill="${i===editV?"var(--rec)":"var(--gold)"}" stroke="var(--paper)" stroke-width="${2.5*u}"/>`;});
   }
+  if(draft&&Array.isArray(draft.hnd)) s+=handlesSVG(draft,u,false);
   // เส้นที่กำลังบันทึก หรือที่กำลังวาด
   const live=rec?rec.points:(draft?draft.coords:null);
   if(live&&live.length){
     const col=rec?"var(--rec)":draft.color;
-    s+=`<polyline points="${pts(draft&&draft.curve?smoothLL(live,false):live)}" fill="none" stroke="${col}" stroke-width="${4*u}" stroke-linecap="round" stroke-linejoin="round"/>`;
+    s+=`<polyline points="${pts(draft?shapeLL(draft,false):live)}" fill="none" stroke="${col}" stroke-width="${4*u}" stroke-linecap="round" stroke-linejoin="round"/>`;
     if(live.length>2&&!(draft&&draft.kind==="path")) s+=`<line x1="${proj(live.at(-1)[0],live.at(-1)[1]).x}" y1="${proj(live.at(-1)[0],live.at(-1)[1]).y}" x2="${proj(live[0][0],live[0][1]).x}" y2="${proj(live[0][0],live[0][1]).y}" stroke="${col}" stroke-width="${2*u}" stroke-dasharray="${6*u} ${6*u}"/>`;
     live.forEach((c,i)=>{if(draft||i===0){const q=proj(c[0],c[1]);s+=`<circle cx="${q.x}" cy="${q.y}" r="${(i===0?7:5)*u}" fill="${col}" stroke="var(--paper)" stroke-width="${2*u}"/>`;}});
   }
@@ -575,7 +577,15 @@ function render(){
 const ptr=new Map(); let moved=0,pinch=0,dragV=null;
 /* ระหว่างลาก/บีบ: เลื่อนแค่มุมมอง ไม่วาดใหม่ (ถ้าวาดใหม่ ชิ้นที่นิ้วแตะจะถูกลบ แล้ว iPhone จะหยุดส่งการลาก) */
 function viewOnly(){ svg.setAttribute("viewBox",`${vb.x} ${vb.y} ${vb.w} ${vb.h}`); const w=svg.getBoundingClientRect().width; renderBase(w?vb.w/w:1); }
-let midPrev=null, gestured=false, FREE=null;
+let midPrev=null, gestured=false, FREE=null, PEN=null, dragH=null;
+/* ปากกาแบบ Figma: จุดยึดมีมือจับ (hnd[i]=[dLat,dLng] ฝั่งออก ฝั่งเข้าเป็นด้านตรงข้าม) วาดเป็น Bezier */
+function bezLL(c,h,closed,seg=10){const n=c.length; if(n<2) return c; const m=closed?n:n-1, out=[], H=i=>h[i]||[0,0];
+  for(let i=0;i<m;i++){const a=c[i],b=c[(i+1)%n],ha=H(i),hb=H((i+1)%n),c1=[a[0]+ha[0],a[1]+ha[1]],c2=[b[0]-hb[0],b[1]-hb[1]];
+    for(let k=0;k<seg;k++){const t=k/seg,u=1-t; out.push([0,1].map(j=>u*u*u*a[j]+3*u*u*t*c1[j]+3*u*t*t*c2[j]+t*t*t*b[j]));}}
+  if(!closed) out.push(c[n-1]); return out;}
+const hasH=f=>Array.isArray(f.hnd)&&f.hnd.length===f.coords.length&&f.hnd.some(Boolean);
+function shapeLL(f,closed){return hasH(f)?bezLL(f.coords,f.hnd,closed):f.curve?smoothLL(f.coords,closed):f.coords;}
+function padH(f){f.hnd=f.hnd||[]; while(f.hnd.length<f.coords.length) f.hnd.push(null); f.hnd.length=f.coords.length;}
 function freeLive(){let el=document.getElementById("freeLive"); if(!FREE){if(el) el.remove(); return;} if(!el){el=document.createElementNS("http://www.w3.org/2000/svg","polyline"); el.id="freeLive"; svg.appendChild(el);}
   const w=svg.getBoundingClientRect().width, u=w?vb.w/w:1; el.setAttribute("points",FREE.pts.map(c=>{const q=proj(c[0],c[1]);return q.x.toFixed(2)+","+q.y.toFixed(2);}).join(" "));
   el.setAttribute("fill","none"); el.setAttribute("stroke",draft?draft.color:"#e0393e"); el.setAttribute("stroke-width",4*u); el.setAttribute("stroke-linecap","round"); el.setAttribute("stroke-linejoin","round"); el.setAttribute("opacity",".7");}
@@ -585,11 +595,16 @@ function freeEnd(){ if(!FREE||!draft){FREE=null; freeLive(); return;} const w=sv
 svg.addEventListener("pointerdown",e=>{
   try{svg.setPointerCapture(e.pointerId);}catch(err){}
   const v=e.target.getAttribute&&e.target.getAttribute("data-v");
+  const hv=e.target.getAttribute&&e.target.getAttribute("data-h");
+  if(mode==="edit"&&hv!==null){dragH={i:+hv,m:e.target.getAttribute("data-hm")==="1"};dragMoved=false;e.preventDefault();return;}
   if(mode==="edit"&&v!==null){dragV=+v;editV=+v;dragMoved=false;e.preventDefault();return;}
   const bc=e.target.getAttribute&&e.target.getAttribute("data-bc");
   if(mode==="bounds"&&bc){dragB=bc;e.preventDefault();return;}
   ptr.set(e.pointerId,{x:e.clientX,y:e.clientY}); if(ptr.size===1){moved=0; gestured=false;}
-  if(mode==="draw"&&draft&&draft.free&&ptr.size===1){const m=c2m(e.clientX,e.clientY),ll=unproj(m.x,m.y); if(!project.origin)project.origin={...origin()};
+  if(mode==="draw"&&draft&&ptr.size===1){const m=c2m(e.clientX,e.clientY),ll=unproj(m.x,m.y); if(!project.origin)project.origin={...origin()};
+    padH(draft); draft.coords.push([+ll.lat.toFixed(7),+ll.lng.toFixed(7)]); draft.hnd.push(null); PEN={id:e.pointerId,i:draft.coords.length-1,x:e.clientX,y:e.clientY,drag:false}; render(); e.preventDefault(); return;}
+  if(ptr.size===2&&PEN){draft.coords.splice(PEN.i,1); draft.hnd.splice(PEN.i,1); PEN=null; render();}
+  if(false){const m=c2m(e.clientX,e.clientY),ll=unproj(m.x,m.y); if(!project.origin)project.origin={...origin()};
     const st=[+ll.lat.toFixed(7),+ll.lng.toFixed(7)]; FREE={id:e.pointerId,pts:draft.coords.length?[draft.coords.at(-1),st]:[st],last:{x:e.clientX,y:e.clientY}}; e.preventDefault(); return;}
   if(ptr.size===2&&FREE){FREE=null; freeLive();}
   if(ptr.size===2){pinch=pd(); const [a,b]=[...ptr.values()]; midPrev={x:(a.x+b.x)/2,y:(a.y+b.y)/2}; moved=99;}
@@ -598,6 +613,10 @@ window.addEventListener("pointermove",e=>{
   if(dragB){const m=c2m(e.clientX,e.clientY), ll=unproj(m.x,m.y), B=project.bounds;
     if(dragB.includes("n"))B.n=+ll.lat.toFixed(7); if(dragB.includes("s"))B.s=+ll.lat.toFixed(7);
     if(dragB.includes("w"))B.w=+ll.lng.toFixed(7); if(dragB.includes("e"))B.e=+ll.lng.toFixed(7); render(); return;}
+  if(dragH){const f=project.features.find(x=>x.id===selected); if(!f||!f.hnd){dragH=null;return;} const a=f.coords[dragH.i], m=c2m(e.clientX,e.clientY), ll=unproj(m.x,m.y);
+    f.hnd[dragH.i]=dragH.m?[a[0]-ll.lat,a[1]-ll.lng]:[ll.lat-a[0],ll.lng-a[1]]; dragMoved=true; render(); return;}
+  if(PEN&&PEN.id===e.pointerId&&ptr.size===1&&draft){ if(PEN.drag||Math.hypot(e.clientX-PEN.x,e.clientY-PEN.y)>=8){PEN.drag=true; const a=draft.coords[PEN.i], m=c2m(e.clientX,e.clientY), ll=unproj(m.x,m.y);
+    draft.hnd[PEN.i]=[ll.lat-a[0],ll.lng-a[1]]; render();} ptr.set(e.pointerId,{x:e.clientX,y:e.clientY}); return;}
   if(dragV!==null){
     const f=project.features.find(x=>x.id===selected); const m=c2m(e.clientX,e.clientY); const ll=unproj(m.x,m.y);
     f.coords[dragV]=[+ll.lat.toFixed(7),+ll.lng.toFixed(7)]; dragMoved=true; render(); return;
@@ -623,6 +642,8 @@ function setBoundsFromView(k){
 function up(e){
   if(dragB){dragB=null;normBounds();persist();renderPanel();return;}
   if(dragV!==null){dragV=null; if(dragMoved) persist(); render(); renderPanel();return;}
+  if(dragH){dragH=null; if(dragMoved) persist(); render(); renderPanel(); return;}
+  if(PEN&&PEN.id===e.pointerId){ptr.delete(e.pointerId); try{svg.releasePointerCapture(e.pointerId);}catch(err){} PEN=null; render(); renderPanel(); return;}
   if(FREE&&FREE.id===e.pointerId){ptr.delete(e.pointerId); try{svg.releasePointerCapture(e.pointerId);}catch(err){} if(FREE.pts.length<3&&e.type==="pointerup"){FREE=null; freeLive(); tap({clientX:e.clientX,clientY:e.clientY,target:svg}); return;} freeEnd(); return;}
   const had=ptr.has(e.pointerId); ptr.delete(e.pointerId); if(ptr.size<2){pinch=0; midPrev=null;}
   try{svg.releasePointerCapture(e.pointerId);}catch(err){}
@@ -636,6 +657,10 @@ function zoom(cx,cy,k,light){userMoved(); const m=c2m(cx,cy);const nw=Math.min(2
 stage.addEventListener("touchmove",e=>{if(e.cancelable) e.preventDefault();},{passive:false});
 document.addEventListener("gesturestart",e=>e.preventDefault());
 svg.addEventListener("wheel",e=>{e.preventDefault();zoom(e.clientX,e.clientY,e.deltaY>0?1.15:1/1.15);},{passive:false});
+function handlesSVG(f,u,grab){let s=""; f.coords.forEach((c,i)=>{const h=f.hnd&&f.hnd[i]; if(!h) return; const a=proj(c[0],c[1]), o=proj(c[0]+h[0],c[1]+h[1]), m=proj(c[0]-h[0],c[1]-h[1]);
+  s+=`<line x1="${m.x}" y1="${m.y}" x2="${o.x}" y2="${o.y}" stroke="#4aa3ff" stroke-width="${1.6*u}"/>`;
+  [[o,0],[m,1]].forEach(([q,k])=>{s+=`<rect ${grab?`data-h="${i}" data-hm="${k}"`:""} x="${q.x-(grab?7:4.5)*u}" y="${q.y-(grab?7:4.5)*u}" width="${(grab?14:9)*u}" height="${(grab?14:9)*u}" transform="rotate(45 ${q.x} ${q.y})" fill="#fff" stroke="#4aa3ff" stroke-width="${2*u}"/>`;});});
+  return s;}
 function pathNear(cx,cy){
   const m=c2m(cx,cy), sw=svg.getBoundingClientRect().width, u=sw?vb.w/sw:1; let best=null, bd=16*u;
   const seg=(p,a,b)=>{const dx=b.x-a.x,dy=b.y-a.y,L=dx*dx+dy*dy; let t=L?((p.x-a.x)*dx+(p.y-a.y)*dy)/L:0; t=Math.max(0,Math.min(1,t)); return Math.hypot(p.x-a.x-t*dx,p.y-a.y-t*dy);};
@@ -715,7 +740,7 @@ function renderPanel(){
         <label class="f">รูปภาพ</label>${photoStrip(sel)}
         <label class="f">สี</label><div class="colors">${COLORS.map(c=>`<button data-act="color" data-c="${c}" style="background:${c}" aria-label="สี" aria-pressed="${c===sel.color}"></button>`).join("")}</div>
         <div class="row" style="margin-top:12px">
-          ${sel.kind!=="pin"?`<button class="btn" data-act="edit">ปรับจุดขอบ</button><button class="btn" data-act="toggleCurve">${sel.curve?"⟋ ทำเป็นเส้นตรง":"〰 ทำเป็นเส้นโค้ง"}</button>${sel.coords.length>3?`<button class="btn" data-act="simplifyF">✨ ทำให้เรียบ (ลดจุด)</button>`:""}`:`<button class="btn" data-act="movePin">✥ ย้ายหมุด</button>`}
+          ${sel.kind!=="pin"?`<button class="btn" data-act="edit">ปรับจุดขอบ</button><button class="btn" data-act="toggleCurve">${sel.curve||hasH(sel)?"⟋ ทำเป็นเส้นตรง":"〰 ทำเป็นเส้นโค้ง"}</button>${sel.coords.length>3?`<button class="btn" data-act="simplifyF">✨ ทำให้เรียบ (ลดจุด)</button>`:""}`:`<button class="btn" data-act="movePin">✥ ย้ายหมุด</button>`}
           ${sel.kind==="zone"?`<button class="btn" data-act="toggleBoundary">${isBoundary(sel)?"เลิกใช้เป็นขอบเขตงาน":"ใช้เป็นขอบเขตงาน"}</button>`:""}
           ${sel.kind==="pin"&&sel.zoneId&&sel.zoneId!=="none"?`<button class="btn ghost" data-act="pinUnzone">เอาออกจากโซน</button>`:""}
           <button class="btn ghost" data-act="deselect">เสร็จ</button>
@@ -769,9 +794,7 @@ function renderPanel(){
         <button data-act="dk" data-k="zone" aria-pressed="${draft.kind==="zone"}">โซน</button>
         <button data-act="dk" data-k="path" aria-pressed="${draft.kind==="path"}">ทางเดิน</button>
       </div>
-      <div class="seg" role="group" aria-label="วิธีวาด" style="margin-top:6px"><button data-act="dfree" data-v="0" aria-pressed="${!draft.free}">👆 แตะวางจุด</button><button data-act="dfree" data-v="1" aria-pressed="${!!draft.free}">✍️ ลากวาดมือ</button></div>
-      ${draft.free?`<p class="hint" style="margin:6px 0 0">ลากนิ้วเดียวไปตามเส้น ปล่อยแล้วระบบจัดให้เรียบเหลือจุดน้อย ๆ (ลากต่อได้) · ใช้สองนิ้วเลื่อน/ซูม</p>`:""}
-      <div class="seg" role="group" aria-label="รูปเส้น" style="margin-top:6px"><button data-act="dcurve" data-v="0" aria-pressed="${!draft.curve}">⟋ เส้นตรง</button><button data-act="dcurve" data-v="1" aria-pressed="${!!draft.curve}">〰 เส้นโค้ง</button></div>
+      <p class="hint" style="margin:8px 0 0"><b>✒️ ปากกาแบบ Figma:</b> แตะ 1 ครั้ง = จุดมุม (เส้นตรง) · <b>กดค้างแล้วลาก</b> = จุดโค้ง ลากกางมือจับเพื่อปรับความโค้ง · ใช้สองนิ้วเลื่อน/ซูม</p>
       <p class="hint" style="margin-top:0">แตะบนผังเพื่อวางจุดทีละจุดตามขอบเขต ใช้โซนเดิมหรือตำแหน่งของคุณ (◎) เป็นจุดอ้างอิง วางแล้ว ${draft.coords.length} จุด</p>
       <div class="row" style="margin-top:10px">
         <button class="btn" data-act="undo" ${draft.coords.length?"":"disabled"}>↶ ย้อนจุด</button>
@@ -796,8 +819,8 @@ function renderPanel(){
       <div class="row" style="margin-top:10px"><button class="btn" data-act="movePinGPS" ${me?"":"disabled"}>📍 ใช้ตำแหน่งฉันตอนนี้</button><button class="btn ghost" data-act="movePinCancel">ยกเลิก</button></div>`;
   }
   else if(mode==="edit"){
-    h+=`<h3>ปรับจุดขอบ</h3><p class="hint" style="margin-top:0">ลากจุดสีเหลืองเพื่อแก้รูปร่าง แตะจุดเพื่อเลือก (จุดที่เลือกเป็นสีแดง) แล้วกดลบได้</p>
-      <div class="row" style="margin-top:10px">${editV!==null?`<button class="btn ghost warn" data-act="vDel">ลบจุดที่เลือก</button>`:""}<button class="btn primary" data-act="deselectEdit">เสร็จ</button></div>`;
+    h+=`<h3>ปรับจุดขอบ</h3><p class="hint" style="margin-top:0">ลากจุดสีเหลืองเพื่อแก้รูปร่าง ลากสี่เหลี่ยมสีฟ้า (มือจับ) เพื่อปรับความโค้ง แตะจุดเพื่อเลือก แล้วทำเป็นจุดโค้ง/จุดมุม หรือลบได้</p>
+      <div class="row" style="margin-top:10px">${editV!==null?(()=>{const f=project.features.find(x=>x.id===selected); const cur=f&&f.hnd&&f.hnd[editV]; return `<button class="btn" data-act="vCurve">${cur?"⟋ ทำเป็นจุดมุม":"〰 ทำเป็นจุดโค้ง"}</button><button class="btn ghost warn" data-act="vDel">ลบจุดที่เลือก</button>`;})():""}<button class="btn primary" data-act="deselectEdit">เสร็จ</button></div>`;
   }
   else if(mode==="cloud"){ h+=cloudPanel(); }
   else if(mode==="info"){
@@ -933,7 +956,13 @@ panel.addEventListener("click",async e=>{
   else if(a==="vDel"){
     const f=project.features.find(x=>x.id===selected); if(!f||editV===null) return;
     const min=f.kind==="zone"?3:2; if(f.coords.length<=min){toast(`ต้องมีอย่างน้อย ${min} จุด`);return;}
-    f.coords.splice(editV,1); editV=null; persist(); toast("ลบจุดแล้ว");
+    f.coords.splice(editV,1); if(f.hnd) f.hnd.splice(editV,1); editV=null; persist(); toast("ลบจุดแล้ว");
+  }
+  else if(a==="vCurve"){
+    const f=project.features.find(x=>x.id===selected); if(!f||editV===null) return; padH(f); const c=f.coords, n=c.length, i=editV, closed=f.kind==="zone";
+    if(f.hnd[i]){f.hnd[i]=null; if(!f.hnd.some(Boolean)) delete f.hnd; toast("เป็นจุดมุมแล้ว");}
+    else {const pv=c[i>0?i-1:(closed?n-1:i)], nx=c[i<n-1?i+1:(closed?0:i)], k=(i>0&&i<n-1)||closed?6:3; f.hnd[i]=[(nx[0]-pv[0])/k,(nx[1]-pv[1])/k]; delete f.curve; toast("เป็นจุดโค้งแล้ว ลากสี่เหลี่ยมสีฟ้าเพื่อปรับ");}
+    persist();
   }
   else if(a==="newProject"){newProject(); return;}
   else if(a==="openLocal"){if(b.dataset.lid!==project.lid) openLocal(b.dataset.lid); else {mode="idle";}}
@@ -995,15 +1024,15 @@ panel.addEventListener("click",async e=>{
   }
   else if(a==="cancel"){ if(mode==="rec")endRec(); draft=null; mode="idle"; }
   else if(a==="startDraw"){draft={kind:"zone",color:nextColor(),coords:[]}; mode="draw"; selected=null; $("stage").classList.add("drawing");}
-  else if(a==="dk"){draft.kind=b.dataset.k; if(draft.kind==="path"&&draft.curve===undefined) draft.curve=true;}
+  else if(a==="dk"){draft.kind=b.dataset.k;}
   else if(a==="dcurve"){draft.curve=b.dataset.v==="1";}
   else if(a==="dfree"){draft.free=b.dataset.v==="1"; if(draft.free) draft.curve=true;}
   else if(a==="simplifyF"){const f=project.features.find(x=>x.id===selected); if(f&&f.coords.length>3){const sw=svg.getBoundingClientRect().width, u=sw?vb.w/sw:1, n0=f.coords.length;
-    let c=simplify(f.kind==="zone"?f.coords.concat([f.coords[0]]):f.coords,Math.max(1.5,10*u)); if(f.kind==="zone") c=c.slice(0,-1); if(c.length>=(f.kind==="zone"?3:2)){f.coords=c; f.curve=true; persist(); toast(`ทำให้เรียบแล้ว ${n0} → ${c.length} จุด`);}}}
-  else if(a==="toggleCurve"){const f=project.features.find(x=>x.id===selected); if(f){if(f.curve) delete f.curve; else f.curve=true; persist(); toast(f.curve?"เปลี่ยนเป็นเส้นโค้งแล้ว":"เปลี่ยนเป็นเส้นตรงแล้ว");}}
-  else if(a==="undo"){draft.coords.pop();}
+    let c=simplify(f.kind==="zone"?f.coords.concat([f.coords[0]]):f.coords,Math.max(1.5,10*u)); if(f.kind==="zone") c=c.slice(0,-1); if(c.length>=(f.kind==="zone"?3:2)){f.coords=c; f.curve=true; delete f.hnd; persist(); toast(`ทำให้เรียบแล้ว ${n0} → ${c.length} จุด`);}}}
+  else if(a==="toggleCurve"){const f=project.features.find(x=>x.id===selected); if(f){if(f.curve||hasH(f)){delete f.curve; delete f.hnd;} else f.curve=true; persist(); toast(f.curve?"เปลี่ยนเป็นเส้นโค้งแล้ว":"เปลี่ยนเป็นเส้นตรงแล้ว");}}
+  else if(a==="undo"){draft.coords.pop(); if(draft.hnd) draft.hnd.length=draft.coords.length;}
   else if(a==="finishDraw"){
-    const f={id:uid(),kind:draft.kind,name:nextName(draft.kind),color:draft.color,coords:draft.coords,created:Date.now()}; if(draft.curve) f.curve=true;
+    const f={id:uid(),kind:draft.kind,name:nextName(draft.kind),color:draft.color,coords:draft.coords,created:Date.now()}; if(draft.curve) f.curve=true; if(Array.isArray(draft.hnd)&&draft.hnd.some(Boolean)){padH(draft); f.hnd=draft.hnd;}
     if(f.kind==="zone"&&pendingRole==="boundary"){project.features.forEach(x=>{if(isBoundary(x)) delete x.role;}); f.role="boundary"; f.name="ขอบเขตงาน"; f.color="#f2a516";}
     project.features.push(f); selected=f.id; draft=null; mode="idle"; pendingRole=null; focusName=true; persist(); toast(isBoundary(f)?"บันทึกขอบเขตงานแล้ว":`บันทึก ${f.name} แล้ว ตั้งชื่อได้เลย`);
   }
@@ -1093,7 +1122,7 @@ function previewGJ(){
   const B=project.bounds;
   return {type:"FeatureCollection",name:project.name,event:project.info||null,...(B&&isFinite(B.n)?{bbox:[B.w,B.s,B.e,B.n]}:{}),
     features:project.features.filter(f=>f.coords&&f.coords.length).map(f=>{const c=f.coords.map(q=>[q[1],q[0]]);
-      return {type:"Feature",id:f.id,properties:{name:f.name,kind:f.kind,category:f.category||null,icon:f.icon||null,color:f.color,role:f.role||null,zone_manual:f.zoneId||null,vis:f.vis||null,face:f.face||"",rot:f.rot||0,lmx:f.lmx||0,lmy:f.lmy||0,lms:f.lms||1,curve:!!f.curve,photos:f.photos||[]},
+      return {type:"Feature",id:f.id,properties:{name:f.name,kind:f.kind,category:f.category||null,icon:f.icon||null,color:f.color,role:f.role||null,zone_manual:f.zoneId||null,vis:f.vis||null,face:f.face||"",rot:f.rot||0,lmx:f.lmx||0,lmy:f.lmy||0,lms:f.lms||1,curve:!!f.curve,hnd:hasH(f)?f.hnd.map(h=>h?{a:h[0],b:h[1]}:null):null,photos:f.photos||[]},
         geometry:f.kind==="pin"?{type:"Point",coordinates:c[0]}:f.kind==="path"?{type:"LineString",coordinates:c}:{type:"Polygon",coordinates:[c]}};})};
 }
 let pvFrame=null;
@@ -1246,7 +1275,7 @@ async function syncNow(){
   try{
     if(!project.cloudId){project.cloudId="p-"+Date.now().toString(36)+uid().slice(0,4); localSave();}
     const pid=project.cloudId, M=syncMeta(pid);
-    const docs=project.features.map(f=>{const d={kind:f.kind,name:f.name,color:f.color,category:f.category||null,icon:f.icon||null,acc:f.acc||null,photos:f.photos||[],coords:f.coords.map(c=>({lat:c[0],lng:c[1]})),created:f.created||null,role:f.role||null,zoneId:f.zoneId||null,vis:f.vis||null,face:f.face||null,rot:f.rot||null,lmx:f.lmx||null,lmy:f.lmy||null,lms:f.lms||null,curve:f.curve||null}; return [f.id,d,fnv(JSON.stringify(d))];});
+    const docs=project.features.map(f=>{const d={kind:f.kind,name:f.name,color:f.color,category:f.category||null,icon:f.icon||null,acc:f.acc||null,photos:f.photos||[],coords:f.coords.map(c=>({lat:c[0],lng:c[1]})),created:f.created||null,role:f.role||null,zoneId:f.zoneId||null,vis:f.vis||null,face:f.face||null,rot:f.rot||null,lmx:f.lmx||null,lmy:f.lmy||null,lms:f.lms||null,curve:f.curve||null,hnd:hasH(f)?f.hnd.map(h=>h?{a:+h[0].toFixed(8),b:+h[1].toFixed(8)}:null):null}; return [f.id,d,fnv(JSON.stringify(d))];});
     const used=project.features.flatMap(f=>(f.photos||[]).map(ph=>[ph,f.id]));
     const gone=Object.keys(M.f).filter(id=>!project.features.some(f=>f.id===id)), goneP=Object.keys(M.ph).filter(ph=>!used.some(u=>u[0]===ph));
     CLOUD.pending=docs.filter(d=>M.f[d[0]]!==d[2]).length+used.filter(u=>!M.ph[u[0]]).length+gone.length+goneP.length;
@@ -1287,7 +1316,7 @@ async function cloudOpen(pid){
     const P=pd.data(), M={p:"",f:{},ph:{}};
     for(const d of psn.docs){const blob=await (await fetch(d.data().data)).blob(); await PDB.put(d.id,blob); M.ph[d.id]=1;}
     const features=fsn.docs.map(d=>{const x=d.data(); const f={id:d.id,kind:x.kind,name:x.name,color:x.color,coords:(x.coords||[]).map(c=>[c.lat,c.lng]),created:x.created||Date.now()};
-      if(x.category)f.category=x.category; if(x.icon)f.icon=x.icon; if(x.acc)f.acc=x.acc; if(x.photos&&x.photos.length)f.photos=x.photos; if(x.role)f.role=x.role; if(x.zoneId)f.zoneId=x.zoneId; if(x.vis)f.vis=x.vis; if(x.face)f.face=x.face; if(x.rot)f.rot=x.rot; if(x.lmx)f.lmx=x.lmx; if(x.lmy)f.lmy=x.lmy; if(x.lms)f.lms=x.lms; if(x.curve)f.curve=true; return f;}).sort((a,b)=>(a.created||0)-(b.created||0));
+      if(x.category)f.category=x.category; if(x.icon)f.icon=x.icon; if(x.acc)f.acc=x.acc; if(x.photos&&x.photos.length)f.photos=x.photos; if(x.role)f.role=x.role; if(x.zoneId)f.zoneId=x.zoneId; if(x.vis)f.vis=x.vis; if(x.face)f.face=x.face; if(x.rot)f.rot=x.rot; if(x.lmx)f.lmx=x.lmx; if(x.lmy)f.lmy=x.lmy; if(x.lms)f.lms=x.lms; if(x.curve)f.curve=true; if(Array.isArray(x.hnd)&&x.hnd.length===f.coords.length) f.hnd=x.hnd.map(h=>h&&isFinite(h.a)?[h.a,h.b]:null); return f;}).sort((a,b)=>(a.created||0)-(b.created||0));
     localSave(); const existing=Object.values(libLoad()).find(x=>x.cloudId===pid);
     project={name:P.name||"งานจาก Cloud",origin:P.origin||null,types:P.types||[],features,cloudId:pid,lid:existing?existing.lid:undefined};
     if(P.bounds&&isFinite(P.bounds.n)) project.bounds=P.bounds; if(P.info) project.info=P.info; undoBuf=null;
