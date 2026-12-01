@@ -190,7 +190,7 @@ html,body{overflow:hidden;overscroll-behavior:none;width:100%;height:100%;positi
   </header>
 
   <div class="stage" id="stage">
-    <svg id="cv" role="img" aria-label="ผังโซนที่บันทึก"><g id="basePrev"></g><g id="baseCur"></g><g id="fg"></g></svg>
+    <svg id="cv" role="img" aria-label="ผังโซนที่บันทึก"><g id="basePrev"></g><g id="baseCur"></g><g id="fg"></g><g id="draftG" style="pointer-events:none"></g></svg>
     <div class="basesel" role="group" aria-label="พื้นหลังแผนที่"><button data-b="grid">ตาราง</button><button data-b="street">ถนน</button><button data-b="sat">ดาวเทียม</button></div>
     <div class="overlay attr" id="attr"></div>
     <div class="empty" id="empty"><div><strong>ยังไม่มีโซน</strong>กด “เดินหรือขับรอบโซน” แล้วเดินรอบขอบเขตจริง ระบบจะวาดโซนจาก GPS ให้</div></div>
@@ -543,9 +543,8 @@ function render(){
     if(f&&f.kind!=="pin"&&Array.isArray(f.hnd)) s+=handlesSVG(f,u,true);
     if(f&&f.kind!=="pin") f.coords.forEach((c,i)=>{const q=proj(c[0],c[1]);s+=`<circle data-v="${i}" cx="${q.x}" cy="${q.y}" r="${(i===editV?12:9)*u}" fill="${i===editV?"var(--rec)":"var(--gold)"}" stroke="var(--paper)" stroke-width="${2.5*u}"/>`;});
   }
-  if(draft&&Array.isArray(draft.hnd)) s+=handlesSVG(draft,u,false);
   // เส้นที่กำลังบันทึก หรือที่กำลังวาด
-  const live=rec?rec.points:(draft?draft.coords:null);
+  const live=rec?rec.points:null;
   if(live&&live.length){
     const col=rec?"var(--rec)":draft.color;
     s+=`<polyline points="${pts(draft?shapeLL(draft,false):live)}" fill="none" stroke="${col}" stroke-width="${4*u}" stroke-linecap="round" stroke-linejoin="round"/>`;
@@ -568,7 +567,7 @@ function render(){
     s+=`<circle cx="${q.x}" cy="${q.y}" r="${Math.max(me.acc||5,3)}" fill="rgba(29,111,216,.15)" stroke="rgba(29,111,216,.45)" stroke-width="${1.5*u}"/>
         <circle cx="${q.x}" cy="${q.y}" r="${8*u}" fill="#1d6fd8" stroke="#fff" stroke-width="${3*u}"/>`;
   }
-  fg.innerHTML=s;
+  fg.innerHTML=s; drawDraft();
   $("empty").style.display=(project.features.length||rec||draft)?"none":"grid";
   const px=step/u; $("scaleBar").style.width=px+"px"; $("scaleTxt").textContent=fmtM(step);
 }
@@ -601,9 +600,9 @@ svg.addEventListener("pointerdown",e=>{
   const bc=e.target.getAttribute&&e.target.getAttribute("data-bc");
   if(mode==="bounds"&&bc){dragB=bc;e.preventDefault();return;}
   ptr.set(e.pointerId,{x:e.clientX,y:e.clientY}); if(ptr.size===1){moved=0; gestured=false;}
-  if(mode==="draw"&&draft&&ptr.size===1){const m=c2m(e.clientX,e.clientY),ll=unproj(m.x,m.y); if(!project.origin)project.origin={...origin()};
-    padH(draft); draft.coords.push([+ll.lat.toFixed(7),+ll.lng.toFixed(7)]); draft.hnd.push(null); PEN={id:e.pointerId,i:draft.coords.length-1,x:e.clientX,y:e.clientY,drag:false}; render(); e.preventDefault(); return;}
-  if(ptr.size===2&&PEN){draft.coords.splice(PEN.i,1); draft.hnd.splice(PEN.i,1); PEN=null; render();}
+  if(mode==="draw"&&draft&&!draft.pan&&ptr.size===1){const m=c2m(e.clientX,e.clientY),ll=unproj(m.x,m.y); if(!project.origin)project.origin={...origin()};
+    padH(draft); draft.coords.push([+ll.lat.toFixed(7),+ll.lng.toFixed(7)]); draft.hnd.push(null); PEN={id:e.pointerId,i:draft.coords.length-1,x:e.clientX,y:e.clientY,drag:false}; drawDraft(); e.preventDefault(); return;}
+  if(ptr.size===2&&PEN){draft.coords.splice(PEN.i,1); draft.hnd.splice(PEN.i,1); PEN=null; drawDraft(); moved=99; gestured=true;}
   if(false){const m=c2m(e.clientX,e.clientY),ll=unproj(m.x,m.y); if(!project.origin)project.origin={...origin()};
     const st=[+ll.lat.toFixed(7),+ll.lng.toFixed(7)]; FREE={id:e.pointerId,pts:draft.coords.length?[draft.coords.at(-1),st]:[st],last:{x:e.clientX,y:e.clientY}}; e.preventDefault(); return;}
   if(ptr.size===2&&FREE){FREE=null; freeLive();}
@@ -616,7 +615,7 @@ window.addEventListener("pointermove",e=>{
   if(dragH){const f=project.features.find(x=>x.id===selected); if(!f||!f.hnd){dragH=null;return;} const a=f.coords[dragH.i], m=c2m(e.clientX,e.clientY), ll=unproj(m.x,m.y);
     f.hnd[dragH.i]=dragH.m?[a[0]-ll.lat,a[1]-ll.lng]:[ll.lat-a[0],ll.lng-a[1]]; dragMoved=true; render(); return;}
   if(PEN&&PEN.id===e.pointerId&&ptr.size===1&&draft){ if(PEN.drag||Math.hypot(e.clientX-PEN.x,e.clientY-PEN.y)>=8){PEN.drag=true; const a=draft.coords[PEN.i], m=c2m(e.clientX,e.clientY), ll=unproj(m.x,m.y);
-    draft.hnd[PEN.i]=[ll.lat-a[0],ll.lng-a[1]]; render();} ptr.set(e.pointerId,{x:e.clientX,y:e.clientY}); return;}
+    draft.hnd[PEN.i]=[ll.lat-a[0],ll.lng-a[1]]; drawDraft();} ptr.set(e.pointerId,{x:e.clientX,y:e.clientY}); return;}
   if(dragV!==null){
     const f=project.features.find(x=>x.id===selected); const m=c2m(e.clientX,e.clientY); const ll=unproj(m.x,m.y);
     f.coords[dragV]=[+ll.lat.toFixed(7),+ll.lng.toFixed(7)]; dragMoved=true; render(); return;
@@ -669,6 +668,13 @@ function mergePaths(A,B){padH(A); padH(B); const rev=f=>({c:f.coords.slice().rev
   if(gap<2){c.splice(X.c.length,1); const hj=h[X.c.length]; h.splice(X.c.length,1); if(hj&&!h[X.c.length-1]) h[X.c.length-1]=hj;}
   A.coords=c; if(h.some(Boolean)) A.hnd=h; else delete A.hnd; if(B.curve) A.curve=true;
   project.features=project.features.filter(x=>x.id!==B.id); toast(`รวม ${B.name} เข้ากับ ${A.name} แล้ว${gap>=2?` (ต่อช่วงห่าง ${Math.round(gap)} ม.)`:""}`);}
+/* ชั้นเส้นที่กำลังวาด แยกจาก fg: อัปเดตเฉพาะชั้นนี้ระหว่างวาง/ลากจุด (ไม่วาดทั้งแผนที่ใหม่ จึงไม่ตัดการลากสองนิ้วบน iPhone) */
+function drawDraft(){const G=$("draftG"); if(!G) return; if(!draft||!draft.coords.length){G.innerHTML="";return;} const w=svg.getBoundingClientRect().width, u=w?vb.w/w:1, c=draft.coords, col=draft.color, P=q=>proj(q[0],q[1]);
+  let s=`<polyline points="${shapeLL(draft,false).map(q=>{const p=P(q);return p.x.toFixed(2)+","+p.y.toFixed(2);}).join(" ")}" fill="none" stroke="${col}" stroke-width="${4*u}" stroke-linecap="round" stroke-linejoin="round"/>`;
+  if(c.length>2&&draft.kind!=="path"){const a=P(c.at(-1)),b=P(c[0]); s+=`<line x1="${a.x}" y1="${a.y}" x2="${b.x}" y2="${b.y}" stroke="${col}" stroke-width="${2*u}" stroke-dasharray="${6*u} ${6*u}"/>`;}
+  if(Array.isArray(draft.hnd)) s+=handlesSVG(draft,u,false);
+  c.forEach((q,i)=>{const p=P(q); s+=`<circle cx="${p.x}" cy="${p.y}" r="${(i===0?7:5)*u}" fill="${col}" stroke="var(--paper)" stroke-width="${2*u}"/>`;});
+  G.innerHTML=s;}
 function pathNear(cx,cy){
   const m=c2m(cx,cy), sw=svg.getBoundingClientRect().width, u=sw?vb.w/sw:1; let best=null, bd=16*u;
   const seg=(p,a,b)=>{const dx=b.x-a.x,dy=b.y-a.y,L=dx*dx+dy*dy; let t=L?((p.x-a.x)*dx+(p.y-a.y)*dy)/L:0; t=Math.max(0,Math.min(1,t)); return Math.hypot(p.x-a.x-t*dx,p.y-a.y-t*dy);};
@@ -683,7 +689,7 @@ function tap(e){
     if(!A||!B||B.kind!=="path"||B.id===A.id){toast("แตะที่ทางเดินอีกเส้น");return;}
     mergePaths(A,B); mode="idle"; selected=A.id; persist(); render(); renderPanel(); return;}
   if(mode==="movepin"){const f=project.features.find(x=>x.id===selected); if(f){const m=c2m(e.clientX,e.clientY),ll=unproj(m.x,m.y); f.coords=[[+ll.lat.toFixed(7),+ll.lng.toFixed(7)]]; delete f.acc; persist(); toast("ย้ายหมุดแล้ว");} mode="idle"; render(); renderPanel(); return;}
-  if(mode==="draw"){const m=c2m(e.clientX,e.clientY),ll=unproj(m.x,m.y); if(!project.origin)project.origin={...origin()}; draft.coords.push([+ll.lat.toFixed(7),+ll.lng.toFixed(7)]); render(); renderPanel(); return;}
+  if(mode==="draw"){if(draft&&draft.pan) return; const m=c2m(e.clientX,e.clientY),ll=unproj(m.x,m.y); if(!project.origin)project.origin={...origin()}; draft.coords.push([+ll.lat.toFixed(7),+ll.lng.toFixed(7)]); render(); renderPanel(); return;}
   if(mode==="idle"||mode==="edit"){
     const el=e.target.closest&&e.target.closest("[data-f]");
     let id=el?el.getAttribute("data-f"):null;
@@ -808,6 +814,7 @@ function renderPanel(){
         <button data-act="dk" data-k="zone" aria-pressed="${draft.kind==="zone"}">โซน</button>
         <button data-act="dk" data-k="path" aria-pressed="${draft.kind==="path"}">ทางเดิน</button>
       </div>
+      <div class="seg" role="group" aria-label="โหมด" style="margin-top:6px"><button data-act="dpan" data-v="0" aria-pressed="${!draft.pan}">✒️ วาด</button><button data-act="dpan" data-v="1" aria-pressed="${!!draft.pan}">✋ เลื่อนแผนที่</button></div>
       <p class="hint" style="margin:8px 0 0"><b>✒️ ปากกาแบบ Figma:</b> แตะ 1 ครั้ง = จุดมุม (เส้นตรง) · <b>กดค้างแล้วลาก</b> = จุดโค้ง ลากกางมือจับเพื่อปรับความโค้ง · ใช้สองนิ้วเลื่อน/ซูม</p>
       <p class="hint" style="margin-top:0">แตะบนผังเพื่อวางจุดทีละจุดตามขอบเขต ใช้โซนเดิมหรือตำแหน่งของคุณ (◎) เป็นจุดอ้างอิง วางแล้ว ${draft.coords.length} จุด</p>
       <div class="row" style="margin-top:10px">
@@ -1044,6 +1051,7 @@ panel.addEventListener("click",async e=>{
   else if(a==="cancel"){ if(mode==="rec")endRec(); draft=null; mode="idle"; }
   else if(a==="startDraw"){draft={kind:"zone",color:nextColor(),coords:[]}; mode="draw"; selected=null; $("stage").classList.add("drawing");}
   else if(a==="dk"){draft.kind=b.dataset.k;}
+  else if(a==="dpan"){draft.pan=b.dataset.v==="1"; toast(draft.pan?"ลากนิ้วเดียวเพื่อเลื่อนแผนที่ได้แล้ว":"กลับมาวาดต่อได้แล้ว");}
   else if(a==="dcurve"){draft.curve=b.dataset.v==="1";}
   else if(a==="dfree"){draft.free=b.dataset.v==="1"; if(draft.free) draft.curve=true;}
   else if(a==="simplifyF"){const f=project.features.find(x=>x.id===selected); if(f&&f.coords.length>3){const sw=svg.getBoundingClientRect().width, u=sw?vb.w/sw:1, n0=f.coords.length;
