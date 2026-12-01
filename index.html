@@ -665,6 +665,7 @@ function renderPanel(){
       if(sel.kind==="pin"){
         const az=autoZone(sel), zs=realZones();
         h+=`<label class="f" for="fzone">อยู่ในโซน</label><select class="t" id="fzone"><option value="" ${!sel.zoneId?"selected":""}>อัตโนมัติ: ${esc(az?az.name:"ไม่อยู่ในโซนไหน")}</option>${zs.map(z=>`<option value="${esc(z.id)}" ${sel.zoneId===z.id?"selected":""}>${esc((z.icon?z.icon+" ":"")+z.name)}</option>`).join("")}<option value="none" ${sel.zoneId==="none"?"selected":""}>ไม่อยู่ในโซนไหน</option></select>`;
+        h+=`<label class="f" for="fvis">แสดงบนแผนที่ผู้เข้างาน</label><select class="t" id="fvis"><option value="" ${!sel.vis?"selected":""}>ตามค่าของงาน</option><option value="show" ${sel.vis==="show"?"selected":""}>แสดงเสมอ</option><option value="hide" ${sel.vis==="hide"?"selected":""}>ซ่อนจากผู้เข้างาน</option></select>`;
       }
       if(sel.kind==="zone"&&!isBoundary(sel)){
         const inside=project.features.filter(x=>x.kind==="pin"&&zoneOf(x)===sel);
@@ -756,6 +757,7 @@ function renderPanel(){
     const I=project.info||{}, sc=I.schedule||[];
     h+=`<h3>ℹ️ ข้อมูลงาน (ผู้เข้างานเห็นในแท็บข้อมูลงาน)</h3>
       <label class="f" for="iStyle" style="margin-top:0">สไตล์แผนที่ภาพวาด</label><select class="t" id="iStyle" data-k="style"><option value="soft" ${(I.style||"soft")==="soft"?"selected":""}>🖌 ภาพวาดโทนนุ่ม (ต้นสน ทางทราย หมุดหยดน้ำ)</option><option value="cartoon" ${I.style==="cartoon"?"selected":""}>🎨 การ์ตูนสีสด</option></select>
+      <label class="f" for="iPins">หมุดบนแผนที่ผู้เข้างาน</label><select class="t" id="iPins" data-k="pins"><option value="hide" ${(I.pins||"hide")==="hide"?"selected":""}>แสดงแค่ชื่อโซน (หมุดขึ้นเมื่อเลือกประเภทหรือค้นหา)</option><option value="pins" ${I.pins==="pins"?"selected":""}>แสดงหมุด (ไม่มีชื่อ)</option><option value="labels" ${I.pins==="labels"?"selected":""}>แสดงหมุดพร้อมชื่อ</option></select>
       <label class="f" for="iDates">วันที่จัดงาน</label><input class="t" id="iDates" data-k="dates" placeholder="เช่น 27 พ.ย. 2569 – 3 ม.ค. 2570" value="${esc(I.dates||"")}">
       <label class="f" for="iHours">เวลาเปิด–ปิด</label><input class="t" id="iHours" data-k="hours" placeholder="เช่น 07:30–23:00 น." value="${esc(I.hours||"")}">
       <label class="f" for="iFee">ค่าเข้าชม</label><input class="t" id="iFee" data-k="fee" placeholder="เช่น เข้าฟรี" value="${esc(I.fee||"")}">
@@ -819,7 +821,8 @@ function renderPanel(){
   panel.querySelectorAll("[data-k]").forEach(inp=>inp.oninput=()=>{project.info=project.info||{}; project.info[inp.dataset.k]=inp.value.slice(0,600); persist();});
   panel.querySelectorAll("[data-sk]").forEach(inp=>inp.oninput=()=>{const r=project.info.schedule[+inp.dataset.si]; if(r){r[inp.dataset.sk]=inp.value.slice(0,120); persist();}});
   if(mode==="qr"&&$("qrBox")) drawQR($("qrBox"));
-  const fz=$("fzone"); if(fz) fz.onchange=()=>{const f=project.features.find(x=>x.id===selected); if(f){if(fz.value) f.zoneId=fz.value; else delete f.zoneId; persist(); renderPanel(); toast("บันทึกโซนของหมุดแล้ว");}};
+  const fv=$("fvis"); if(fv) fv.onchange=()=>{const f=project.features.find(x=>x.id===selected); if(f){if(fv.value) f.vis=fv.value; else delete f.vis; persist(); toast("บันทึกการแสดงผลแล้ว");}};
+  const fz=$("fz"+"one"); if(fz) fz.onchange=()=>{const f=project.features.find(x=>x.id===selected); if(f){if(fz.value) f.zoneId=fz.value; else delete f.zoneId; persist(); renderPanel(); toast("บันทึกโซนของหมุดแล้ว");}};
   if(focusName&&$("fname")){const i=$("fname"); focusName=false; i.focus(); i.select(); i.addEventListener("keydown",e=>{if(e.key==="Enter")i.blur();});}
   const fn=$("fname"); if(fn) fn.oninput=()=>{const f=project.features.find(x=>x.id===selected); if(f){f.name=fn.value.slice(0,60)||"ไม่มีชื่อ"; render(); persist(); panel.querySelectorAll(".item.sel .nm").forEach(n=>n.textContent=f.name);}};
 }
@@ -1152,7 +1155,7 @@ async function syncNow(){
   try{
     if(!project.cloudId){project.cloudId="p-"+Date.now().toString(36)+uid().slice(0,4); localSave();}
     const pid=project.cloudId, M=syncMeta(pid);
-    const docs=project.features.map(f=>{const d={kind:f.kind,name:f.name,color:f.color,category:f.category||null,icon:f.icon||null,acc:f.acc||null,photos:f.photos||[],coords:f.coords.map(c=>({lat:c[0],lng:c[1]})),created:f.created||null,role:f.role||null,zoneId:f.zoneId||null}; return [f.id,d,fnv(JSON.stringify(d))];});
+    const docs=project.features.map(f=>{const d={kind:f.kind,name:f.name,color:f.color,category:f.category||null,icon:f.icon||null,acc:f.acc||null,photos:f.photos||[],coords:f.coords.map(c=>({lat:c[0],lng:c[1]})),created:f.created||null,role:f.role||null,zoneId:f.zoneId||null,vis:f.vis||null}; return [f.id,d,fnv(JSON.stringify(d))];});
     const used=project.features.flatMap(f=>(f.photos||[]).map(ph=>[ph,f.id]));
     const gone=Object.keys(M.f).filter(id=>!project.features.some(f=>f.id===id)), goneP=Object.keys(M.ph).filter(ph=>!used.some(u=>u[0]===ph));
     CLOUD.pending=docs.filter(d=>M.f[d[0]]!==d[2]).length+used.filter(u=>!M.ph[u[0]]).length+gone.length+goneP.length;
@@ -1193,7 +1196,7 @@ async function cloudOpen(pid){
     const P=pd.data(), M={p:"",f:{},ph:{}};
     for(const d of psn.docs){const blob=await (await fetch(d.data().data)).blob(); await PDB.put(d.id,blob); M.ph[d.id]=1;}
     const features=fsn.docs.map(d=>{const x=d.data(); const f={id:d.id,kind:x.kind,name:x.name,color:x.color,coords:(x.coords||[]).map(c=>[c.lat,c.lng]),created:x.created||Date.now()};
-      if(x.category)f.category=x.category; if(x.icon)f.icon=x.icon; if(x.acc)f.acc=x.acc; if(x.photos&&x.photos.length)f.photos=x.photos; if(x.role)f.role=x.role; if(x.zoneId)f.zoneId=x.zoneId; return f;}).sort((a,b)=>(a.created||0)-(b.created||0));
+      if(x.category)f.category=x.category; if(x.icon)f.icon=x.icon; if(x.acc)f.acc=x.acc; if(x.photos&&x.photos.length)f.photos=x.photos; if(x.role)f.role=x.role; if(x.zoneId)f.zoneId=x.zoneId; if(x.vis)f.vis=x.vis; return f;}).sort((a,b)=>(a.created||0)-(b.created||0));
     localSave(); const existing=Object.values(libLoad()).find(x=>x.cloudId===pid);
     project={name:P.name||"งานจาก Cloud",origin:P.origin||null,types:P.types||[],features,cloudId:pid,lid:existing?existing.lid:undefined};
     if(P.bounds&&isFinite(P.bounds.n)) project.bounds=P.bounds; if(P.info) project.info=P.info; undoBuf=null;
@@ -1304,6 +1307,7 @@ function geojson(){
     if(f.kind==="zone") props.area_m2=Math.round(area(f.coords));
     if(f.kind==="path") props.length_m=Math.round(length(f.coords,false));
     if(f.role) props.role=f.role;
+    if(f.vis) props.vis=f.vis;
     if(f.kind==="pin"){const z=zoneOf(f); if(z){props.zone=z.name; props.zone_id=z.id;} if(f.zoneId) props.zone_manual=f.zoneId;}
     return {type:"Feature",id:f.id,properties:props,geometry};
   })},null,2);
@@ -1365,6 +1369,7 @@ async function importFromFile(file){
       if(pr.icon) f.icon=String(pr.icon).slice(0,8);
       if(pr.role==="boundary"&&kind==="zone"){project.features.forEach(x=>{if(x.kind==="zone"&&x.role==="boundary") delete x.role;}); f.role="boundary";}
       if(typeof ft.id==="string") idMap[ft.id]=f.id;
+      if(pr.vis==="show"||pr.vis==="hide") f.vis=pr.vis;
       if(kind==="pin"&&pr.zone_manual) f._zm=String(pr.zone_manual);
       if(Array.isArray(pr.photos)){const ids=pr.photos.map(x=>photoMap[x]).filter(Boolean); if(ids.length) f.photos=ids;}
       project.features.push(f); n++;
