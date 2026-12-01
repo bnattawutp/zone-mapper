@@ -1280,6 +1280,16 @@ function qrSave(){
   c.toBlob(b=>{saveBlob(b,(project.name||"map").replace(/[\\/:*?"<>|]/g,"")+"-QR.png"); toast("บันทึกรูป QR แล้ว");},"image/png");
 }
 
+const OFFLINE_MSG="ออฟไลน์อยู่ บันทึกในเครื่องได้ตามปกติ มีเน็ตเมื่อไหร่จะอัปขึ้น Cloud เอง";
+/* ===================== ใช้ได้แม้ไม่มีเน็ต (service worker) ===================== */
+if("serviceWorker" in navigator&&/(^|\.)eventmap-babbd\.(web\.app|firebaseapp\.com)$|^localhost$/.test(location.hostname)){
+  navigator.serviceWorker.register("/sw.js").catch(()=>{});
+}
+function netNotice(){ if(!navigator.onLine) toast(OFFLINE_MSG); }
+window.addEventListener("offline",()=>toast(OFFLINE_MSG));
+window.addEventListener("online",()=>toast("กลับมาออนไลน์แล้ว"));
+setTimeout(netNotice,1500);
+
 /* ===================== ส่งออก ===================== */
 function geojson(){
   return JSON.stringify({type:"FeatureCollection",name:project.name,...(project.info?{event:project.info}:{}),...(project.bounds?{bbox:[project.bounds.w,project.bounds.s,project.bounds.e,project.bounds.n]}:{}),zone_types:zoneTypes().map(t=>({id:t[0],name:t[1],color:t[2],icon:t[3],custom:t[0].startsWith("custom-")})),features:project.features.map(f=>{
