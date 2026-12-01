@@ -756,7 +756,7 @@ function renderPanel(){
   else if(mode==="info"){
     const I=project.info||{}, sc=I.schedule||[];
     h+=`<h3>ℹ️ ข้อมูลงาน (ผู้เข้างานเห็นในแท็บข้อมูลงาน)</h3>
-      <label class="f" for="iStyle" style="margin-top:0">สไตล์แผนที่ภาพวาด</label><select class="t" id="iStyle" data-k="style"><option value="soft" ${(I.style||"soft")==="soft"?"selected":""}>🖌 ภาพวาดโทนนุ่ม (ต้นสน ทางทราย หมุดหยดน้ำ)</option><option value="cartoon" ${I.style==="cartoon"?"selected":""}>🎨 การ์ตูนสีสด</option></select>
+      <label class="f" for="iStyle" style="margin-top:0">สไตล์แผนที่ภาพวาด</label><select class="t" id="iStyle" data-k="style"><option value="soft" ${(I.style||"soft")==="soft"?"selected":""}>🖌 ภาพวาดโทนนุ่ม (ต้นสน ทางทราย หมุดหยดน้ำ)</option><option value="flat" ${I.style==="flat"?"selected":""}>🎪 แบบแบนสีสด (ลู่เขียว ป้ายวงกลม บอลลูน)</option><option value="cartoon" ${I.style==="cartoon"?"selected":""}>🎨 การ์ตูน</option></select>
       <label class="f" for="iPins">หมุดบนแผนที่ผู้เข้างาน</label><select class="t" id="iPins" data-k="pins"><option value="hide" ${(I.pins||"hide")==="hide"?"selected":""}>แสดงแค่ชื่อโซน (หมุดขึ้นเมื่อเลือกประเภทหรือค้นหา)</option><option value="pins" ${I.pins==="pins"?"selected":""}>แสดงหมุด (ไม่มีชื่อ)</option><option value="labels" ${I.pins==="labels"?"selected":""}>แสดงหมุดพร้อมชื่อ</option></select>
       <label class="f" for="iDates">วันที่จัดงาน</label><input class="t" id="iDates" data-k="dates" placeholder="เช่น 27 พ.ย. 2569 – 3 ม.ค. 2570" value="${esc(I.dates||"")}">
       <label class="f" for="iHours">เวลาเปิด–ปิด</label><input class="t" id="iHours" data-k="hours" placeholder="เช่น 07:30–23:00 น." value="${esc(I.hours||"")}">
