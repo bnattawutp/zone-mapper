@@ -661,6 +661,14 @@ function handlesSVG(f,u,grab){let s=""; f.coords.forEach((c,i)=>{const h=f.hnd&&
   s+=`<line x1="${m.x}" y1="${m.y}" x2="${o.x}" y2="${o.y}" stroke="#4aa3ff" stroke-width="${1.6*u}"/>`;
   [[o,0],[m,1]].forEach(([q,k])=>{s+=`<rect ${grab?`data-h="${i}" data-hm="${k}"`:""} x="${q.x-(grab?7:4.5)*u}" y="${q.y-(grab?7:4.5)*u}" width="${(grab?14:9)*u}" height="${(grab?14:9)*u}" transform="rotate(45 ${q.x} ${q.y})" fill="#fff" stroke="#4aa3ff" stroke-width="${2*u}"/>`;});});
   return s;}
+/* รวมทางเดิน B เข้ากับ A: ต่อปลายที่ใกล้กันที่สุด กลับทิศเส้นถ้าจำเป็น (มือจับกลับทิศตาม) */
+function mergePaths(A,B){padH(A); padH(B); const rev=f=>({c:f.coords.slice().reverse(),h:f.hnd.slice().reverse().map(h=>h?[-h[0],-h[1]]:null)}), fw=f=>({c:f.coords,h:f.hnd});
+  const d=(p,q)=>{const a=proj(p[0],p[1]),b=proj(q[0],q[1]);return Math.hypot(a.x-b.x,a.y-b.y);}, a0=A.coords[0], a1=A.coords.at(-1), b0=B.coords[0], b1=B.coords.at(-1);
+  const opts=[[d(a1,b0),()=>[fw(A),fw(B)]],[d(a1,b1),()=>[fw(A),rev(B)]],[d(a0,b1),()=>[fw(B),fw(A)]],[d(a0,b0),()=>[rev(B),fw(A)]]].sort((x,y)=>x[0]-y[0]);
+  const [gap,mk]=opts[0], [X,Y]=mk(); let c=X.c.concat(Y.c), h=X.h.concat(Y.h);
+  if(gap<2){c.splice(X.c.length,1); const hj=h[X.c.length]; h.splice(X.c.length,1); if(hj&&!h[X.c.length-1]) h[X.c.length-1]=hj;}
+  A.coords=c; if(h.some(Boolean)) A.hnd=h; else delete A.hnd; if(B.curve) A.curve=true;
+  project.features=project.features.filter(x=>x.id!==B.id); toast(`รวม ${B.name} เข้ากับ ${A.name} แล้ว${gap>=2?` (ต่อช่วงห่าง ${Math.round(gap)} ม.)`:""}`);}
 function pathNear(cx,cy){
   const m=c2m(cx,cy), sw=svg.getBoundingClientRect().width, u=sw?vb.w/sw:1; let best=null, bd=16*u;
   const seg=(p,a,b)=>{const dx=b.x-a.x,dy=b.y-a.y,L=dx*dx+dy*dy; let t=L?((p.x-a.x)*dx+(p.y-a.y)*dy)/L:0; t=Math.max(0,Math.min(1,t)); return Math.hypot(p.x-a.x-t*dx,p.y-a.y-t*dy);};
@@ -669,6 +677,11 @@ function pathNear(cx,cy){
   return best;
 }
 function tap(e){
+  if(mode==="merge"){const A=project.features.find(x=>x.id===selected); const el=e.target.closest&&e.target.closest("[data-f]"); let id=el?el.getAttribute("data-f"):null;
+    const hitF=id&&project.features.find(f=>f.id===id); if(!hitF||hitF.kind!=="path") id=pathNear(e.clientX,e.clientY);
+    const B=id&&project.features.find(f=>f.id===id);
+    if(!A||!B||B.kind!=="path"||B.id===A.id){toast("แตะที่ทางเดินอีกเส้น");return;}
+    mergePaths(A,B); mode="idle"; selected=A.id; persist(); render(); renderPanel(); return;}
   if(mode==="movepin"){const f=project.features.find(x=>x.id===selected); if(f){const m=c2m(e.clientX,e.clientY),ll=unproj(m.x,m.y); f.coords=[[+ll.lat.toFixed(7),+ll.lng.toFixed(7)]]; delete f.acc; persist(); toast("ย้ายหมุดแล้ว");} mode="idle"; render(); renderPanel(); return;}
   if(mode==="draw"){const m=c2m(e.clientX,e.clientY),ll=unproj(m.x,m.y); if(!project.origin)project.origin={...origin()}; draft.coords.push([+ll.lat.toFixed(7),+ll.lng.toFixed(7)]); render(); renderPanel(); return;}
   if(mode==="idle"||mode==="edit"){
@@ -741,7 +754,7 @@ function renderPanel(){
         <label class="f">รูปภาพ</label>${photoStrip(sel)}
         <label class="f">สี</label><div class="colors">${COLORS.map(c=>`<button data-act="color" data-c="${c}" style="background:${c}" aria-label="สี" aria-pressed="${c===sel.color}"></button>`).join("")}</div>
         <div class="row" style="margin-top:12px">
-          ${sel.kind!=="pin"?`<button class="btn" data-act="edit">ปรับจุดขอบ</button><button class="btn" data-act="toggleCurve">${sel.curve||hasH(sel)?"⟋ ทำเป็นเส้นตรง":"〰 ทำเป็นเส้นโค้ง"}</button>${sel.coords.length>3?`<button class="btn" data-act="simplifyF">✨ ทำให้เรียบ (ลดจุด)</button>`:""}`:`<button class="btn" data-act="movePin">✥ ย้ายหมุด</button>`}
+          ${sel.kind!=="pin"?`<button class="btn" data-act="edit">ปรับจุดขอบ</button><button class="btn" data-act="toggleCurve">${sel.curve||hasH(sel)?"⟋ ทำเป็นเส้นตรง":"〰 ทำเป็นเส้นโค้ง"}</button>${sel.coords.length>3?`<button class="btn" data-act="simplifyF">✨ ทำให้เรียบ (ลดจุด)</button>`:""}${sel.kind==="path"&&project.features.filter(x=>x.kind==="path").length>1?`<button class="btn" data-act="mergeStart">🔗 รวมกับเส้นอื่น</button>`:""}`:`<button class="btn" data-act="movePin">✥ ย้ายหมุด</button>`}
           ${sel.kind==="zone"?`<button class="btn" data-act="toggleBoundary">${isBoundary(sel)?"เลิกใช้เป็นขอบเขตงาน":"ใช้เป็นขอบเขตงาน"}</button>`:""}
           ${sel.kind==="pin"&&sel.zoneId&&sel.zoneId!=="none"?`<button class="btn ghost" data-act="pinUnzone">เอาออกจากโซน</button>`:""}
           <button class="btn ghost" data-act="deselect">เสร็จ</button>
@@ -813,6 +826,11 @@ function renderPanel(){
         <button class="btn primary" data-act="savePin" ${me?"":"disabled"}>ปักหมุด</button>
         <button class="btn ghost ${pinCount?"":"warn"}" data-act="cancel">${pinCount?"เสร็จ":"ยกเลิก"}</button>
       </div>`;
+  }
+  else if(mode==="merge"){
+    const f=project.features.find(x=>x.id===selected);
+    h+=`<h3>🔗 รวม ${f?esc(f.name):""} กับเส้นอื่น</h3><p class="hint" style="margin-top:0">แตะทางเดินอีกเส้น ระบบจะต่อปลายที่ใกล้กันที่สุดให้เป็นเส้นเดียว (ใช้ชื่อ สี และขนาดของเส้นนี้)</p>
+      <div class="row" style="margin-top:10px"><button class="btn ghost" data-act="movePinCancel">ยกเลิก</button></div>`;
   }
   else if(mode==="movepin"){
     const f=project.features.find(x=>x.id===selected);
@@ -1045,12 +1063,13 @@ panel.addEventListener("click",async e=>{
     project.features.push(f); selected=f.id; mode="idle"; if(!showMe)stopGPS(); persist(); toast(`ปักหมุด “${name}” แล้ว`);
   }
   else if(a==="select"){selected=b.dataset.id===selected?null:b.dataset.id;}
-  else if(a==="color"){const f=project.features.find(x=>x.id===selected); f.color=b.dataset.c; persist();}
+  else if(a==="color"){const f=project.features.find(x=>x.id===selected); f.color=b.dataset.c; if(f.kind==="zone") f.mapc=true; persist(); if(f.kind==="zone") toast("ใช้สีนี้บนแผนที่ผู้เข้างานด้วยแล้ว");}
   else if(a==="edit"){mode="edit"; editV=null;}
   else if(a==="pathW"){const f=project.features.find(x=>x.id===selected); if(f){const w=+b.dataset.w; if(w===1) delete f.w; else f.w=w; persist(); toast("ตั้งขนาดเส้นแล้ว");}}
   else if(a==="movePin"){mode="movepin"; toast("แตะบนแผนที่ตรงตำแหน่งใหม่ของหมุด");}
   else if(a==="movePinGPS"){const f=project.features.find(x=>x.id===selected); if(f&&me){f.coords=[[+me.lat.toFixed(7),+me.lng.toFixed(7)]]; f.acc=Math.round(me.acc||0); mode="idle"; persist(); toast("ย้ายหมุดมาที่ตำแหน่งปัจจุบันแล้ว");}}
   else if(a==="movePinCancel"){mode="idle";}
+  else if(a==="mergeStart"){mode="merge"; toast("แตะทางเดินอีกเส้นที่จะรวมเข้าด้วยกัน");}
   else if(a==="deselectEdit"){mode="idle";}
   else if(a==="deselect"){selected=null;}
   else if(a==="del"){
@@ -1124,7 +1143,7 @@ function previewGJ(){
   const B=project.bounds;
   return {type:"FeatureCollection",name:project.name,event:project.info||null,...(B&&isFinite(B.n)?{bbox:[B.w,B.s,B.e,B.n]}:{}),
     features:project.features.filter(f=>f.coords&&f.coords.length).map(f=>{const c=f.coords.map(q=>[q[1],q[0]]);
-      return {type:"Feature",id:f.id,properties:{name:f.name,kind:f.kind,category:f.category||null,icon:f.icon||null,color:f.color,role:f.role||null,zone_manual:f.zoneId||null,vis:f.vis||null,face:f.face||"",rot:f.rot||0,lmx:f.lmx||0,lmy:f.lmy||0,lms:f.lms||1,w:f.w||1,curve:!!f.curve,hnd:hasH(f)?f.hnd.map(h=>h?{a:h[0],b:h[1]}:null):null,photos:f.photos||[]},
+      return {type:"Feature",id:f.id,properties:{name:f.name,kind:f.kind,category:f.category||null,icon:f.icon||null,color:f.color,role:f.role||null,zone_manual:f.zoneId||null,vis:f.vis||null,face:f.face||"",rot:f.rot||0,lmx:f.lmx||0,lmy:f.lmy||0,lms:f.lms||1,w:f.w||1,mapc:!!f.mapc,curve:!!f.curve,hnd:hasH(f)?f.hnd.map(h=>h?{a:h[0],b:h[1]}:null):null,photos:f.photos||[]},
         geometry:f.kind==="pin"?{type:"Point",coordinates:c[0]}:f.kind==="path"?{type:"LineString",coordinates:c}:{type:"Polygon",coordinates:[c]}};})};
 }
 let pvFrame=null;
@@ -1140,6 +1159,11 @@ function closePreview(){const ov=$("pvOv"); if(ov) ov.remove(); pvFrame=null; re
 window.addEventListener("message",e=>{
   if(e.origin!==location.origin||!pvFrame||e.source!==pvFrame.contentWindow||!e.data) return;
   if(e.data.type==="zm-ready") previewSend();
+  else if(e.data.type==="zm-draw"){const d=e.data; if(!["path","zone"].includes(d.kind)||!Array.isArray(d.coords)) return;
+    const coords=d.coords.map(c=>[+(+c[0]).toFixed(7),+(+c[1]).toFixed(7)]).filter(c=>isFinite(c[0])&&isFinite(c[1])); if(coords.length<(d.kind==="zone"?3:2)) return;
+    const f={id:uid(),kind:d.kind,name:nextName(d.kind),color:nextColor(),coords,created:Date.now()};
+    if(Array.isArray(d.hnd)&&d.hnd.length===coords.length&&d.hnd.some(Boolean)) f.hnd=d.hnd.map(h=>Array.isArray(h)&&isFinite(h[0])&&isFinite(h[1])?[+h[0],+h[1]]:null);
+    if(!project.origin) project.origin={...origin()}; project.features.push(f); persist(); toast(`เพิ่ม ${f.name} แล้ว ตั้งชื่อได้เมื่อกลับไปแก้แผนที่`); setTimeout(previewSend,300);}
   else if(e.data.type==="zm-face"){const f=project.features.find(x=>x.id===e.data.fid); if(!f) return;
     if(e.data.face==="r") f.face="r"; else delete f.face; const r=((Math.round((+e.data.rot||0)/15)*15)%360+360)%360; if(r) f.rot=r; else delete f.rot;
     const lx=+e.data.lmx||0, ly=+e.data.lmy||0, ls=Math.min(3,Math.max(.5,+e.data.lms||1)); if(lx||ly){f.lmx=Math.round(lx*10)/10; f.lmy=Math.round(ly*10)/10;} else {delete f.lmx; delete f.lmy;} if(ls!==1) f.lms=ls; else delete f.lms;
@@ -1277,7 +1301,7 @@ async function syncNow(){
   try{
     if(!project.cloudId){project.cloudId="p-"+Date.now().toString(36)+uid().slice(0,4); localSave();}
     const pid=project.cloudId, M=syncMeta(pid);
-    const docs=project.features.map(f=>{const d={kind:f.kind,name:f.name,color:f.color,category:f.category||null,icon:f.icon||null,acc:f.acc||null,photos:f.photos||[],coords:f.coords.map(c=>({lat:c[0],lng:c[1]})),created:f.created||null,role:f.role||null,zoneId:f.zoneId||null,vis:f.vis||null,face:f.face||null,rot:f.rot||null,lmx:f.lmx||null,lmy:f.lmy||null,lms:f.lms||null,w:f.w||null,curve:f.curve||null,hnd:hasH(f)?f.hnd.map(h=>h?{a:+h[0].toFixed(8),b:+h[1].toFixed(8)}:null):null}; return [f.id,d,fnv(JSON.stringify(d))];});
+    const docs=project.features.map(f=>{const d={kind:f.kind,name:f.name,color:f.color,category:f.category||null,icon:f.icon||null,acc:f.acc||null,photos:f.photos||[],coords:f.coords.map(c=>({lat:c[0],lng:c[1]})),created:f.created||null,role:f.role||null,zoneId:f.zoneId||null,vis:f.vis||null,face:f.face||null,rot:f.rot||null,lmx:f.lmx||null,lmy:f.lmy||null,lms:f.lms||null,w:f.w||null,mapc:f.mapc||null,curve:f.curve||null,hnd:hasH(f)?f.hnd.map(h=>h?{a:+h[0].toFixed(8),b:+h[1].toFixed(8)}:null):null}; return [f.id,d,fnv(JSON.stringify(d))];});
     const used=project.features.flatMap(f=>(f.photos||[]).map(ph=>[ph,f.id]));
     const gone=Object.keys(M.f).filter(id=>!project.features.some(f=>f.id===id)), goneP=Object.keys(M.ph).filter(ph=>!used.some(u=>u[0]===ph));
     CLOUD.pending=docs.filter(d=>M.f[d[0]]!==d[2]).length+used.filter(u=>!M.ph[u[0]]).length+gone.length+goneP.length;
@@ -1318,7 +1342,7 @@ async function cloudOpen(pid){
     const P=pd.data(), M={p:"",f:{},ph:{}};
     for(const d of psn.docs){const blob=await (await fetch(d.data().data)).blob(); await PDB.put(d.id,blob); M.ph[d.id]=1;}
     const features=fsn.docs.map(d=>{const x=d.data(); const f={id:d.id,kind:x.kind,name:x.name,color:x.color,coords:(x.coords||[]).map(c=>[c.lat,c.lng]),created:x.created||Date.now()};
-      if(x.category)f.category=x.category; if(x.icon)f.icon=x.icon; if(x.acc)f.acc=x.acc; if(x.photos&&x.photos.length)f.photos=x.photos; if(x.role)f.role=x.role; if(x.zoneId)f.zoneId=x.zoneId; if(x.vis)f.vis=x.vis; if(x.face)f.face=x.face; if(x.rot)f.rot=x.rot; if(x.lmx)f.lmx=x.lmx; if(x.lmy)f.lmy=x.lmy; if(x.lms)f.lms=x.lms; if(x.curve)f.curve=true; if(x.w)f.w=x.w; if(Array.isArray(x.hnd)&&x.hnd.length===f.coords.length) f.hnd=x.hnd.map(h=>h&&isFinite(h.a)?[h.a,h.b]:null); return f;}).sort((a,b)=>(a.created||0)-(b.created||0));
+      if(x.category)f.category=x.category; if(x.icon)f.icon=x.icon; if(x.acc)f.acc=x.acc; if(x.photos&&x.photos.length)f.photos=x.photos; if(x.role)f.role=x.role; if(x.zoneId)f.zoneId=x.zoneId; if(x.vis)f.vis=x.vis; if(x.face)f.face=x.face; if(x.rot)f.rot=x.rot; if(x.lmx)f.lmx=x.lmx; if(x.lmy)f.lmy=x.lmy; if(x.lms)f.lms=x.lms; if(x.curve)f.curve=true; if(x.w)f.w=x.w; if(x.mapc)f.mapc=true; if(Array.isArray(x.hnd)&&x.hnd.length===f.coords.length) f.hnd=x.hnd.map(h=>h&&isFinite(h.a)?[h.a,h.b]:null); return f;}).sort((a,b)=>(a.created||0)-(b.created||0));
     localSave(); const existing=Object.values(libLoad()).find(x=>x.cloudId===pid);
     project={name:P.name||"งานจาก Cloud",origin:P.origin||null,types:P.types||[],features,cloudId:pid,lid:existing?existing.lid:undefined};
     if(P.bounds&&isFinite(P.bounds.n)) project.bounds=P.bounds; if(P.info) project.info=P.info; undoBuf=null;
